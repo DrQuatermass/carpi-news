@@ -54,8 +54,6 @@ class HomeConfig(AppConfig):
             'cleanup_unapproved_article_images',
             'cleanup_orphan_article_variants',
             'cleanup_orphan_downloaded_images',
-            'video_worker',
-            'render_video',
         ]
         should_skip = any(cmd in sys.argv for cmd in skip_commands)
 

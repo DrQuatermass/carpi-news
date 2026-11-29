@@ -416,13 +416,6 @@ class Articolo(models.Model):
     def article_word_count(self):
         return len(re.findall(r'\b[\wÀ-ÿ]+\b', self.article_plain_text))
 
-    def video_per_formato(self, formato):
-        """Video della foto (app video) in un formato di settings.VIDEO['FORMATI'], di solito '1x1'
-        (riquadro 750x750 del template dei reel): Path, oppure None se non c'e' (in preparazione,
-        foto troppo piccola, errore)."""
-        from video.archivio import video_per_formato
-        return video_per_formato(self.pk, formato) if self.pk else None
-
     @property
     def has_shareable_image(self) -> bool:
         """True se l'articolo ha un'immagine per story/reel/IG (campo foto o upload)."""

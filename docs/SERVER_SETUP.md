@@ -8,7 +8,6 @@ Aggiornato: 2026-06-10. Server "ombraserver", repo in `/var/www/carpi-news`, bra
 |---|---|---|
 | `gunicorn.service` | Web (3 worker, socket `carpi_news.sock`, dietro Apache) | www-data |
 | `carpi-monitors.service` | Monitor sorgenti notizie (`manage.py start_monitors --daemon --stagger 5`) | www-data |
-| `carpi-video.service` | Video di 6 s dalle foto degli articoli (`manage.py video_worker`, nice 19, max 900 MB). Unit in `deploy/`, installazione in `docs/VIDEO_DEPLOY.md` (attivo dal 29/11/2026) | www-data |
 
 `AUTO_START_MONITORS=False` nel `.env`: Gunicorn NON avvia più monitor né scheduler in-process. Comandi:
 

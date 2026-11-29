@@ -82,6 +82,3 @@ carpi_news/home/management/commands/send_emails_ses.py
 
 # Indice TF-IDF locale (rigenerato per ambiente con build_tfidf_index)
 carpi_news/tfidf_data/
-
-# Modelli ONNX dei video (scaricati, vedi docs/VIDEO_DEPLOY.md)
-/modelli_video/

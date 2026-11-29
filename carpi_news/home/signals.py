@@ -200,13 +200,6 @@ def convert_foto_upload_to_webp(sender, instance, **kwargs):
 
     logger.info(f"Conversione/normalizzazione immagine caricata in WebP: {instance.foto_upload.name}")
 
-    # Byte dell'originale, per conservarne la copia ad alta risoluzione (app video)
-    try:
-        instance.foto_upload.seek(0)
-        original_bytes = instance.foto_upload.read()
-    except Exception:
-        original_bytes = None
-
     # Converti l'immagine
     webp_content = convert_uploaded_image_to_webp(instance.foto_upload)
 
@@ -216,15 +209,6 @@ def convert_foto_upload_to_webp(sender, instance, **kwargs):
         # Sostituisci il file con la versione WebP
         instance.foto_upload.save(webp_name, webp_content, save=False)
         logger.info(f"Immagine convertita e salvata come: {webp_name}")
-
-        if original_bytes:
-            try:
-                from PIL import ImageOps
-                from .image_variants import save_original_hd
-                with Image.open(io.BytesIO(original_bytes)) as original:
-                    save_original_hd(ImageOps.exif_transpose(original), instance.foto_upload.name)
-            except Exception as e:
-                logger.warning(f"Originale HD non conservato per {instance.foto_upload.name}: {e}")
     else:
         logger.warning(f"Impossibile convertire {instance.foto_upload.name} in WebP, mantengo originale")
 
