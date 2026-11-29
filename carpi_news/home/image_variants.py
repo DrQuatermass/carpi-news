@@ -175,6 +175,45 @@ def get_article_source_image_path(article):
     return None
 
 
+ORIGINALI_HD_DIR = Path("images") / "originali"
+ORIGINALI_HD_LATO_MAX = 4096
+
+
+def _original_hd_relpath(upload_name):
+    return ORIGINALI_HD_DIR / f"{Path(upload_name).stem}.jpg"
+
+
+def save_original_hd(image, upload_name):
+    """Conserva l'originale ad alta risoluzione di una foto caricata a mano (JPEG 92).
+
+    Il file caricato viene ridotto a 1200 px per il sito; i video della foto (app video) partono
+    dalla copia piena, che serve se si attivano i formati a schermo intero (1080x1920). Si tiene a
+    parte, col nome del file WebP, solo se l'originale e' piu' grande della versione del sito.
+    """
+    if max(image.size) <= 1200:
+        return None
+    img = _to_rgb(image.copy())
+    if max(img.size) > ORIGINALI_HD_LATO_MAX:
+        img.thumbnail((ORIGINALI_HD_LATO_MAX, ORIGINALI_HD_LATO_MAX), Image.Resampling.LANCZOS)
+    path = Path(settings.MEDIA_ROOT) / _original_hd_relpath(upload_name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(path, "JPEG", quality=92, optimize=True)
+    logger.info("Originale HD conservato: %s (%sx%s)", path.name, *img.size)
+    return path
+
+
+def get_article_original_hd_path(article):
+    """Originale HD della foto caricata a mano, se conservato (per le foto remote l'originale
+    scaricato e' gia' a piena risoluzione)."""
+    if not article.foto_upload:
+        return None
+    try:
+        path = Path(settings.MEDIA_ROOT) / _original_hd_relpath(article.foto_upload.name)
+    except (ValueError, TypeError):
+        return None
+    return path if path.exists() else None
+
+
 def get_fallback_article_source_image_path():
     static_relative_path = "home/images/portico_logo_nopayoff.png"
     found_path = finders.find(static_relative_path)

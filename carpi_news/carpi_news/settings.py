@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     'ckeditor',  # Rich text editor
     'home.apps.HomeConfig',  # Usa la configurazione personalizzata
     'admin_panel.apps.AdminPanelConfig',  # Admin panel per banner e gestione
+    'video.apps.VideoConfig',  # Video di 6 s dalle foto (worker carpi-video.service)
 ]
 
 MIDDLEWARE = [
@@ -538,3 +539,105 @@ CKEDITOR_CONFIGS = {
 
 # CSS personalizzato per CKEditor Source mode
 CKEDITOR_CONFIGS['default']['contentsCss'] = []
+
+
+# =============================================================================
+# VIDEO DALLE FOTO DEGLI ARTICOLI (app video/, worker carpi-video.service)
+# =============================================================================
+# Clip di 6 secondi animando la foto di copertina, all'approvazione. Tutto locale:
+# Depth Anything V2 small (profondita'), YuNet (volti) e DB PP-OCRv3 (testo) in ONNX, OpenCV, ffmpeg.
+# I file finiscono in media/video/<id articolo>/ con un info.json (effetto, motivi, metriche).
+# I modelli NON sono nel repo: vedi docs/VIDEO_DEPLOY.md per scaricarli.
+VIDEO = {
+    'ATTIVO': os.getenv('VIDEO_ATTIVO', 'True').lower() == 'true',
+    'MODELLI_DIR': os.getenv('VIDEO_MODELLI_DIR', str(Path(BASE_DIR).parent / 'modelli_video')),
+    'MODELLO_PROFONDITA': 'depth_anything_v2_small.onnx',
+    'MODELLO_VOLTI': 'face_detection_yunet_2023mar.onnx',
+    'MODELLO_TESTO': 'text_detection_en_ppocrv3_2023may.onnx',
+    # Lato corto dell'input del modello di profondita' (multiplo di 14). 518 e' il valore
+    # di addestramento; 392 dimezza circa RAM e tempo con mappe un po' piu' morbide.
+    'PROFONDITA_LATO': int(os.getenv('VIDEO_PROFONDITA_LATO', '518')),
+
+    'DURATA_S': 6.0,
+    'FPS': 30,
+    'FFMPEG_CRF': 18,
+    'FFMPEG_PRESET': 'veryfast',
+    'FFMPEG_THREADS': int(os.getenv('VIDEO_FFMPEG_THREADS', '1')),
+
+    # Formati: il video va dentro il template di Storie e Reel, nel riquadro quadrato della foto
+    # (home/reel_animato.py, LATO_FOTO = 750), non a schermo intero. Ogni formato si fa solo se la
+    # foto basta: UPSCALE_MAX e' l'ingrandimento massimo all'inquadratura piu' larga (zoom 1).
+    # Per i formati a schermo intero aggiungere '9x16': (1080, 1920) e '4x5': (1080, 1350); con
+    # le foto di oggi (lato corto spesso sotto 700 px) quasi nessuna basterebbe.
+    'FORMATI': {'1x1': (750, 750)},
+    # Se nessun formato passa: vuoto = nessun video (il template usa la foto ferma, come prima);
+    # {'16x9': (1280, 720)} = clip orizzontale comunque, anche ingrandendo oltre il limite.
+    'FORMATO_RIPIEGO': {},
+    'UPSCALE_MAX': float(os.getenv('VIDEO_UPSCALE_MAX', '1.5')),
+
+    # Effetto per categoria (prima scelta dopo l'eventuale effetto forzato); poi Ken Burns.
+    # Effetti: 'ken_burns', 'camera_a_mano', 'parallasse'. Il dolly zoom non c'e' (artefatti).
+    'EFFETTO_PER_CATEGORIA': {
+        'Sport': 'camera_a_mano',
+        'Cultura & Eventi': 'parallasse',
+        'Cosa fare oggi': 'parallasse',
+        'Cronaca': 'ken_burns',
+        'Politica': 'ken_burns',
+        "L'Eco del Consiglio": 'ken_burns',
+        'Attualità': 'ken_burns',
+        'Editoriale': 'ken_burns',
+    },
+
+    # --- Controlli di qualita' (valori iniziali tarati il 29/11/2026 su 80-200 foto di media/images) ---
+    # Bande di riempimento ai lati: colonne con varianza del Laplaciano sotto
+    # BANDE_RAPPORTO x la mediana della parte centrale, attaccate al bordo, larghe almeno BANDE_MIN.
+    # Se ci sono, si anima solo la parte reale della foto.
+    'BANDE_RAPPORTO': 0.12,
+    'BANDE_MIN': 0.05,
+    # Volti (YuNet): punteggio minimo; sopra VOLTO_AREA_RITRATTO (frazione della foto) e' un
+    # ritratto e si fa solo un avvicinamento lento verso il volto.
+    'VOLTO_SCORE_MIN': 0.75,
+    'VOLTO_AREA_RITRATTO': 0.12,
+    # Foto di gruppo: almeno GRUPPO_VOLTI volti grandi almeno GRUPPO_RAPPORTO_AREA del principale
+    # (in posa sono simili; in una foto d'azione il pubblico sullo sfondo e' molto piu' piccolo).
+    # Niente camera a mano, Ken Burns in panoramica sul gruppo.
+    'GRUPPO_VOLTI': 3,
+    'GRUPPO_RAPPORTO_AREA': 0.5,
+    # Testo (rilevatore DB PP-OCRv3): frazione della foto coperta da righe di testo.
+    # Sopra TESTO_MOLTO (locandine, grafiche, comunicati) solo Ken Burns lento. Su 80 foto di prova
+    # tutte quelle sopra 0.05 erano grafiche; la foto vera col piu' testo (la scritta di una
+    # facciata) stava a 0.049.
+    'TESTO_MOLTO': 0.05,
+    # Profondita' piatta: (p95 - p5) / p95 della profondita' inversa grezza; sotto la soglia
+    # niente parallasse (muri, locandine, foto di foto). Su 80 foto: grafiche e un muro affrescato
+    # tra 0.44 e 0.67, la prima foto con profondita' vera (una facciata in scorcio) a 0.72.
+    'PROFONDITA_ESCURSIONE_MIN': 0.70,
+    # Parallasse: ampiezza di partenza (frazione della larghezza inquadrata) e minima utile;
+    # STIRAMENTO_MAX = stiramento massimo ammesso (p99.5 del gradiente dello spostamento pesato sui
+    # bordi forti dell'immagine). L'ampiezza si riduce finche' lo stiramento resta sotto soglia.
+    # Prova a vista: a 0.79 un campanile si piegava dietro la figura, a 0.43 appena, a 0.22 pulito.
+    # Con 0.35 l'ampiezza utile mediana sulle foto di prova e' ~0.014 (0.022 era quella di fx.py).
+    'PARALLASSE_AMPIEZZA': 0.022,
+    'PARALLASSE_AMPIEZZA_MIN': 0.009,
+    'PARALLASSE_STIRAMENTO_MAX': 0.35,
+    'PARALLASSE_ZOOM': 1.10,
+
+    # Movimenti (zoom 1 = inquadratura piu' larga possibile nel formato)
+    'KB_ZOOM': (1.04, 1.22),
+    'KB_LENTO_ZOOM': (1.02, 1.09),
+    'PUSH_IN_ZOOM': (1.03, 1.16),
+    # Panoramica (grafiche e foto di gruppo piu' larghe del riquadro): la finestra scorre da un capo
+    # all'altro, come il reel animato con le foto larghe. PANORAMICA_RAPPORTO = quanto piu' larga
+    # (o alta) del formato deve essere la foto (1.15 come SCORRE_DA di home/reel_animato.py).
+    'PANORAMICA_ZOOM': (1.0, 1.04),
+    'PANORAMICA_RAPPORTO': 1.15,
+    'MANO_ZOOM': (1.08, 1.24),
+    'MANO_AMPIEZZA_PX': 5.0,
+    'MANO_ROTAZIONE_GRADI': 0.7,
+
+    # Coda (Redis) e recupero: il worker rifa' gli articoli approvati nelle ultime
+    # RECUPERO_ORE ore senza info.json (Redis riavviato, worker fermo...).
+    'CODA_CHIAVE': 'video:coda',
+    'RECUPERO_ORE': 48,
+    'RECUPERO_MINUTI': 15,
+}

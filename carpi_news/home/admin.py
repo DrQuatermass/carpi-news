@@ -302,7 +302,7 @@ class ArticoloAdmin(admin.ModelAdmin):
                     'classes': ('collapse',)
                 }),
                 ('Approvazione', {
-                    'fields': ('approvato', 'admin_notes')
+                    'fields': ('approvato', 'anteprima_video', 'admin_notes')
                 }),
                 ('Metadata', {
                     'fields': ('views', 'data_pubblicazione', 'richieste_modifica', 'fonti_web_display', 'rigenera_button'),
@@ -315,7 +315,7 @@ class ArticoloAdmin(admin.ModelAdmin):
                     'fields': ('titolo', 'titolo_seo', 'slug', 'contenuto', 'sommario', 'spunto_social', 'categoria', 'tags', 'data_evento', 'foto', 'cerca_immagine_button', 'foto_upload', 'image_16x9', 'image_4x3', 'image_1x1')
                 }),
                 ('Pubblicazione', {
-                    'fields': (('approvato', 'rielabora_button'), 'spotlight', 'escludi_newsletter', 'fonte', 'data_pubblicazione', 'views')
+                    'fields': (('approvato', 'rielabora_button'), 'anteprima_video', 'spotlight', 'escludi_newsletter', 'fonte', 'data_pubblicazione', 'views')
                 }),
                 ('Rigenerazione AI', {
                     'fields': ('richieste_modifica', 'fonti_web_display', 'rigenera_button')
@@ -361,7 +361,7 @@ class ArticoloAdmin(admin.ModelAdmin):
 
     def get_readonly_fields(self, request, obj=None):
         """Readonly fields dinamici"""
-        base_readonly = ['rigenera_button', 'rielabora_button', 'cerca_immagine_button', 'views', 'fonti_web_display', 'total_price']
+        base_readonly = ['rigenera_button', 'rielabora_button', 'anteprima_video', 'cerca_immagine_button', 'views', 'fonti_web_display', 'total_price']
         if obj and obj.is_pubbliredazionale:
             return base_readonly + ['interview_data']
         return base_readonly
@@ -421,6 +421,11 @@ class ArticoloAdmin(admin.ModelAdmin):
             self._ai_button(obj, '🤖 Rielabora con AI', '#417690'), regole,
         )
     rielabora_button.short_description = 'Rielaborazione'
+
+    def anteprima_video(self, obj):
+        from video.archivio import html_anteprima
+        return html_anteprima(obj)
+    anteprima_video.short_description = 'Video della foto'
 
     def rigenera_button(self, obj):
         if obj.pk:  # Solo per oggetti già salvati

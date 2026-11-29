@@ -1,0 +1,28 @@
+[Unit]
+Description=Carpi News - video dalle foto degli articoli (worker, un articolo alla volta)
+After=network-online.target redis-server.service postgresql.service
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/carpi-news/carpi_news
+ExecStart=/var/www/carpi-news/venv/bin/python manage.py video_worker
+# Mai in concorrenza con il sito: priorita' minima di CPU e disco, un thread solo
+Nice=19
+CPUSchedulingPolicy=batch
+IOSchedulingClass=idle
+Environment=OMP_NUM_THREADS=1
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=VIDEO_ONNX_THREADS=1
+Environment=PYTHONUNBUFFERED=1
+# Picco misurato ~560 MB con Depth Anything V2 small: se sfora, il kernel uccide questo
+# processo e non gunicorn o PostgreSQL. Restart lo rialza e il recupero rifa' l'articolo.
+MemoryHigh=750M
+MemoryMax=900M
+Restart=on-failure
+RestartSec=30
+KillSignal=SIGTERM
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
