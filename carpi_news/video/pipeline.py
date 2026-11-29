@@ -14,7 +14,7 @@ import numpy as np
 from django.conf import settings
 from django.utils import timezone
 
-from . import archivio, effetti, qc as controlli
+from . import archivio, effetti, qc as controlli, strati
 from .selezione import scegli
 from .sorgente import trova_sorgente
 
@@ -103,7 +103,8 @@ def _movimento(scelta: dict, qc: dict, d: np.ndarray, inq: effetti.Inquadratura,
         y0, y1 = int(max(0, punto[1] - 0.08) * h), int(min(1, punto[1] + 0.08) * h) + 1
         fuoco = float(np.median(d[y0:y1, x0:x1]))
         amp = max(qc['parallasse_ampiezza'], cfg['PARALLASSE_AMPIEZZA_MIN'])
-        return effetti.parallasse(inq, durata, d, verso(0.5), cfg['PARALLASSE_ZOOM'], amp, fuoco)
+        return effetti.parallasse(inq, durata, d, verso(0.5), cfg['PARALLASSE_ZOOM'], amp, fuoco,
+                                  cfg.get('PARALLASSE_AVVICINAMENTO', 0.0), cfg.get('PARALLASSE_RILIEVO', 0.0))
     if variante == 'push_in_volto':
         return effetti.ken_burns(inq, durata, punto, punto, cfg['PUSH_IN_ZOOM'])
     larga = inq.W / inq.H >= cfg['PANORAMICA_RAPPORTO'] * inq.OW / inq.OH
@@ -165,6 +166,12 @@ def render_formato(img: np.ndarray, d: np.ndarray, OW: int, OH: int, scelta: dic
         img = cv2.resize(img, (max(1, int(W * f)), max(1, int(H * f))), interpolation=cv2.INTER_AREA)
         d = cv2.resize(d, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_AREA)
     inq = effetti.Inquadratura(img.shape[1], img.shape[0], OW, OH)
+    if scelta['effetto'] == 'parallasse' and cfg.get('PARALLASSE_STRATI'):
+        livelli = strati.prepara(img, d, cfg)
+        if livelli is not None:
+            _codifica(strati.fotogrammi(livelli, inq, float(cfg['DURATA_S']), cfg['FPS'], tuple(qc['punto']),
+                                        cfg['PARALLASSE_ZOOM'], cfg), OW, OH, out, cfg)
+            return 'strati'
     mappa = _movimento(scelta, qc, d, inq, cfg)
     n = int(round(cfg['DURATA_S'] * cfg['FPS']))
 
@@ -174,6 +181,7 @@ def render_formato(img: np.ndarray, d: np.ndarray, OW: int, OH: int, scelta: dic
             yield cv2.remap(img, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
 
     _codifica(frames(), OW, OH, out, cfg)
+    return scelta['variante']
 
 
 def genera(articolo, modelli, forzato: str | None = None, cfg: dict | None = None) -> dict:
@@ -230,7 +238,9 @@ def genera(articolo, modelli, forzato: str | None = None, cfg: dict | None = Non
         prodotti = {}
         for nome, (OW, OH, up) in formati.items():
             t = time.monotonic()
-            render_formato(img, d, OW, OH, scelta, metriche, cfg, archivio.percorso_formato(articolo.pk, nome))
+            # la foto 3D a strati puo' rinunciare (nessun soggetto staccato): la variante e' quella usata
+            info['variante'] = render_formato(img, d, OW, OH, scelta, metriche, cfg,
+                                              archivio.percorso_formato(articolo.pk, nome))
             prodotti[nome] = {'file': f'{nome}.mp4', 'larghezza': OW, 'altezza': OH, 'upscale': up,
                               'motivo': ('foto sufficiente' if nome in cfg['FORMATI']
                                          else 'ripiego: foto troppo piccola per i formati scelti')}

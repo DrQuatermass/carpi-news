@@ -617,10 +617,31 @@ VIDEO = {
     # bordi forti dell'immagine). L'ampiezza si riduce finche' lo stiramento resta sotto soglia.
     # Prova a vista: a 0.79 un campanile si piegava dietro la figura, a 0.43 appena, a 0.22 pulito.
     # Con 0.35 l'ampiezza utile mediana sulle foto di prova e' ~0.014 (0.022 era quella di fx.py).
-    'PARALLASSE_AMPIEZZA': 0.022,
+    # 29/11/2026: a 0.022, avanti e indietro e senza zoom, nel reel la foto sembrava ferma. Ora
+    # scorrimento in un verso solo, ampiezza 0.05 e avvicinamento dell'8% con il primo piano che
+    # cresce del 6% in piu' dello sfondo (RILIEVO). Il limite dello stiramento resta quello.
+    'PARALLASSE_AMPIEZZA': 0.05,
     'PARALLASSE_AMPIEZZA_MIN': 0.009,
     'PARALLASSE_STIRAMENTO_MAX': 0.35,
     'PARALLASSE_ZOOM': 1.10,
+    'PARALLASSE_AVVICINAMENTO': 0.08,
+    'PARALLASSE_RILIEVO': 0.06,
+    # Foto 3D a strati (video/strati.py): quando la parallasse e' scelta e la profondita' stacca un
+    # primo piano che copre tra FRAZIONE_MIN e FRAZIONE_MAX della foto, soggetto e sfondo si muovono
+    # separatamente (sfondo dietro il soggetto ricostruito). Il primo piano si avvicina di ZOOM_PRIMO,
+    # lo sfondo di ZOOM_SFONDO; ORBITA = scorrimento laterale opposto dei due strati (frazione della
+    # finestra). Movimento ease-out: veloce dal primo fotogramma. False = solo parallasse a deformazione.
+    # SPENTA (29/11/2026): pulita su Concato (soggetto staccato), ma su palchi, pavimenti e gruppi la
+    # soglia taglia superfici continue (fascia sfocata sul palco di Fresu e Sollima, uomo in piedi
+    # spezzato in "Le nostre donne"). BORDO_NETTO_MIN = quota del bordo del primo piano su un salto vero
+    # di profondita' (strati.bordo_netto): su 33 foto 20729 = 1.00, 20730 = 0.90 (difettosa), 20731 = 0.20.
+    'PARALLASSE_STRATI': False,
+    'STRATI_BORDO_NETTO_MIN': 0.95,
+    'STRATI_FRAZIONE_MIN': 0.06,
+    'STRATI_FRAZIONE_MAX': 0.65,
+    'STRATI_ZOOM_PRIMO': 0.16,
+    'STRATI_ZOOM_SFONDO': 0.04,
+    'STRATI_ORBITA': 0.04,
 
     # Movimenti (zoom 1 = inquadratura piu' larga possibile nel formato)
     'KB_ZOOM': (1.04, 1.22),

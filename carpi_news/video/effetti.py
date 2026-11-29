@@ -111,19 +111,29 @@ def camera_a_mano(inq: Inquadratura, durata: float, da, a, zoom, ampiezza_px: fl
 
 
 def parallasse(inq: Inquadratura, durata: float, profondita: np.ndarray, centro, zoom: float,
-               ampiezza: float, fuoco: float):
-    """Parallasse 2.5D: ogni pixel si sposta in proporzione a (profondita' - fuoco), avanti e indietro.
+               ampiezza: float, fuoco: float, avvicinamento: float = 0.0, rilievo: float = 0.0):
+    """Parallasse 2.5D: la camera scorre di lato una volta sola (da -1 a +1, con easing) e ogni pixel
+    si sposta in proporzione a (profondita' - fuoco): il piano a profondita' `fuoco` resta fermo.
 
-    `ampiezza` e' una frazione della larghezza inquadrata; il piano a profondita' `fuoco` resta fermo.
+    `ampiezza` e' una frazione della larghezza inquadrata. `avvicinamento`: zoom in piu' a fine video
+    (0.08 = da `zoom` a `zoom` * 1.08). `rilievo`: durante l'avvicinamento il primo piano si ingrandisce
+    piu' dello sfondo (scala 1 + rilievo * (profondita' - fuoco)), che e' quel che fa sembrare la foto
+    in tre dimensioni. Dal 29/11/2026: prima andava avanti e indietro (seno) senza zoom, e a 0.022
+    sembrava ferma.
     """
     cx, cy = _px(inq, centro)
     sx, sy = inq.finestra(cx, cy, zoom)
     dd = cv2.remap(profondita, sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-    kx = (dd - fuoco) * (ampiezza * inq.larghezza_finestra)
+    rel = dd - fuoco
+    kx = rel * (ampiezza * inq.larghezza_finestra)
     ky = kx * 0.25
+    wx, wy = float(sx.mean()), float(sy.mean())   # centro della finestra
+    dx, dy = sx - wx, sy - wy
 
     def mappa(t):
-        p = math.sin(2 * math.pi * t / durata)
-        return sx - kx * p, sy - ky * p
+        e = float(ease(t / durata))
+        p = lerp(-1.0, 1.0, e)
+        scala = (1.0 + avvicinamento * e) * (1.0 + rilievo * e * rel)
+        return wx + dx / scala - kx * p, wy + dy / scala - ky * p
     return mappa
 
