@@ -116,9 +116,17 @@ class SelezioneTest(SimpleTestCase):
         self.assertIn('molto testo', s['motivo_fallback'])
 
     def test_ritratto_solo_push_in(self):
-        s = scegli('Cultura & Eventi', metriche(area_volto=0.2, punto_origine='volto'), CFG)
+        cfg = dict(CFG, PARALLASSE_STRATI=False)
+        s = scegli('Cultura & Eventi', metriche(area_volto=0.2, punto_origine='volto'), cfg)
         self.assertEqual((s['effetto'], s['variante']), ('ken_burns', 'push_in_volto'))
         self.assertIn('ritratto', s['motivo_fallback'])
+        s = scegli('Sport', metriche(area_volto=0.2, punto_origine='volto'), CFG)   # camera a mano: no
+        self.assertEqual((s['effetto'], s['variante']), ('ken_burns', 'push_in_volto'))
+
+    def test_ritratto_ammesso_alla_parallasse_con_gli_strati(self):
+        s = scegli('Cultura & Eventi', metriche(area_volto=0.2, punto_origine='volto'),
+                   dict(CFG, PARALLASSE_STRATI=True))
+        self.assertEqual(s['effetto'], 'parallasse')
 
     def test_parallasse_scartata_per_profondita_piatta(self):
         s = scegli('Cultura & Eventi', metriche(profondita_escursione=0.4), CFG)
@@ -244,6 +252,35 @@ class StratiTest(SimpleTestCase):
         self.assertEqual(len(f), 5)
         self.assertEqual(f[0].shape, (320, 320, 3))
         self.assertIsNone(strati.prepara(img, np.tile(np.linspace(0, 1, 800, dtype=np.float32), (450, 1)), cfg))
+
+
+class RenderStratiTest(SimpleTestCase):
+    """render_formato: strati solo con volto grande; ritratto senza strati -> avvicinamento al volto."""
+
+    def _render(self, area_volto, prepara):
+        img = np.full((450, 800, 3), 90, np.uint8)
+        d = np.zeros((450, 800), np.float32)
+        cfg = dict(CFG, PARALLASSE_STRATI=True, DURATA_S=0.2)
+        q = metriche(area_volto=area_volto, punto=(0.5, 0.4), volti=[], gruppo=[])
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch('video.strati.prepara', side_effect=prepara) as p, \
+                mock.patch('video.strati.fotogrammi', return_value=iter([np.zeros((320, 320, 3), np.uint8)])), \
+                mock.patch('video.pipeline._codifica'):
+            esito = pipeline.render_formato(img, d, 320, 320, {'effetto': 'parallasse', 'variante': 'standard'},
+                                            q, cfg, Path(tmp) / 'x.mp4')
+        return esito, p.called
+
+    def test_scena_senza_volto_non_prova_gli_strati(self):
+        esito, provato = self._render(0.002, lambda *a: {'finto': True})
+        self.assertEqual(esito, ('parallasse', 'standard'))
+        self.assertFalse(provato)
+
+    def test_ritratto_con_strati(self):
+        self.assertEqual(self._render(0.09, lambda *a: {'finto': True})[0], ('parallasse', 'strati'))
+
+    def test_ritratto_senza_strati_ripiega_sul_volto(self):
+        self.assertEqual(self._render(0.2, lambda *a: None)[0], ('ken_burns', 'push_in_volto'))
+        self.assertEqual(self._render(0.08, lambda *a: None)[0], ('parallasse', 'standard'))
 
 
 class FintoRedis:
@@ -415,7 +452,11 @@ class ModelliVeriTest(SimpleTestCase):
     def test_ritratto(self):
         a = self._analisi('ritratto_bande.jpg')
         self.assertGreater(a['area_volto'], CFG['VOLTO_AREA_RITRATTO'])
-        self.assertEqual(scegli('Cultura & Eventi', a, CFG)['variante'], 'push_in_volto')
+        self.assertEqual(scegli('Cronaca', a, CFG)['variante'], 'push_in_volto')
+        # con la foto 3D a strati accesa il ritratto di Cultura prova gli strati
+        self.assertEqual(scegli('Cultura & Eventi', a, dict(CFG, PARALLASSE_STRATI=True))['effetto'], 'parallasse')
+        self.assertEqual(scegli('Cultura & Eventi', a, dict(CFG, PARALLASSE_STRATI=False))['variante'],
+                         'push_in_volto')
 
     def test_locandina(self):
         a = self._analisi('locandina.jpg')

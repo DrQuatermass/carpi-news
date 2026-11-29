@@ -158,7 +158,9 @@ def _codifica(frames, OW: int, OH: int, out: Path, cfg: dict) -> None:
 
 
 def render_formato(img: np.ndarray, d: np.ndarray, OW: int, OH: int, scelta: dict, qc: dict,
-                   cfg: dict, out: Path) -> None:
+                   cfg: dict, out: Path) -> tuple[str, str]:
+    """Scrive il video e restituisce (effetto, variante) usati davvero: la foto 3D a strati puo'
+    rinunciare, e un ritratto ammesso solo per gli strati ripiega sull'avvicinamento al volto."""
     H, W = img.shape[:2]
     k = _k(W, H, OW, OH)
     if k > DENSITA_MAX_RENDER:  # rimpicciolire prima con INTER_AREA evita l'aliasing del remap
@@ -167,11 +169,15 @@ def render_formato(img: np.ndarray, d: np.ndarray, OW: int, OH: int, scelta: dic
         d = cv2.resize(d, (img.shape[1], img.shape[0]), interpolation=cv2.INTER_AREA)
     inq = effetti.Inquadratura(img.shape[1], img.shape[0], OW, OH)
     if scelta['effetto'] == 'parallasse' and cfg.get('PARALLASSE_STRATI'):
-        livelli = strati.prepara(img, d, cfg)
+        # solo con un volto grande in primo piano: sulle 20 foto in parallasse del 29/11/2026 gli strati
+        # erano puliti sui ritratti (volto 9-12% della foto) e difettosi sulle scene (palco, piazza)
+        livelli = strati.prepara(img, d, cfg) if qc['area_volto'] >= cfg['STRATI_VOLTO_MIN'] else None
         if livelli is not None:
             _codifica(strati.fotogrammi(livelli, inq, float(cfg['DURATA_S']), cfg['FPS'], tuple(qc['punto']),
                                         cfg['PARALLASSE_ZOOM'], cfg), OW, OH, out, cfg)
-            return 'strati'
+            return 'parallasse', 'strati'
+        if qc['area_volto'] >= cfg['VOLTO_AREA_RITRATTO']:
+            scelta = dict(scelta, effetto='ken_burns', variante='push_in_volto')
     mappa = _movimento(scelta, qc, d, inq, cfg)
     n = int(round(cfg['DURATA_S'] * cfg['FPS']))
 
@@ -181,7 +187,7 @@ def render_formato(img: np.ndarray, d: np.ndarray, OW: int, OH: int, scelta: dic
             yield cv2.remap(img, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
 
     _codifica(frames(), OW, OH, out, cfg)
-    return scelta['variante']
+    return scelta['effetto'], scelta['variante']
 
 
 def genera(articolo, modelli, forzato: str | None = None, cfg: dict | None = None) -> dict:
@@ -238,9 +244,9 @@ def genera(articolo, modelli, forzato: str | None = None, cfg: dict | None = Non
         prodotti = {}
         for nome, (OW, OH, up) in formati.items():
             t = time.monotonic()
-            # la foto 3D a strati puo' rinunciare (nessun soggetto staccato): la variante e' quella usata
-            info['variante'] = render_formato(img, d, OW, OH, scelta, metriche, cfg,
-                                              archivio.percorso_formato(articolo.pk, nome))
+            # effetto e variante usati davvero (la foto 3D a strati puo' rinunciare)
+            info['effetto'], info['variante'] = render_formato(img, d, OW, OH, scelta, metriche, cfg,
+                                                               archivio.percorso_formato(articolo.pk, nome))
             prodotti[nome] = {'file': f'{nome}.mp4', 'larghezza': OW, 'altezza': OH, 'upscale': up,
                               'motivo': ('foto sufficiente' if nome in cfg['FORMATI']
                                          else 'ripiego: foto troppo piccola per i formati scelti')}

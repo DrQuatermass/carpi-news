@@ -635,7 +635,11 @@ VIDEO = {
     # soglia taglia superfici continue (fascia sfocata sul palco di Fresu e Sollima, uomo in piedi
     # spezzato in "Le nostre donne"). BORDO_NETTO_MIN = quota del bordo del primo piano su un salto vero
     # di profondita' (strati.bordo_netto): su 33 foto 20729 = 1.00, 20730 = 0.90 (difettosa), 20731 = 0.20.
-    'PARALLASSE_STRATI': False,
+    # RIACCESA il 29/11/2026 solo per i ritratti: volto di almeno STRATI_VOLTO_MIN della foto. Sulle 20 foto
+    # in parallasse della produzione passavano il bordo netto in 5: puliti i 3 ritratti (Concato, Gualazzi,
+    # Lugansky, volto 9-12%), difettosi Aterballetto (volto 0,15%) e Capodanno (2,3%).
+    'PARALLASSE_STRATI': True,
+    'STRATI_VOLTO_MIN': 0.05,
     'STRATI_BORDO_NETTO_MIN': 0.95,
     'STRATI_FRAZIONE_MIN': 0.06,
     'STRATI_FRAZIONE_MAX': 0.65,

@@ -16,7 +16,9 @@ def _verifica(effetto: str, qc: dict, cfg: dict) -> str | None:
         return None
     if qc['testo_frazione'] >= cfg['TESTO_MOLTO']:
         return f"molto testo ({qc['testo_frazione']:.0%} della foto)"
-    if qc['area_volto'] >= cfg['VOLTO_AREA_RITRATTO']:
+    # ritratto: la parallasse a deformazione piegherebbe il volto; con la foto 3D a strati invece e' il
+    # caso migliore (se gli strati non riescono, render_formato ripiega sull'avvicinamento al volto)
+    if qc['area_volto'] >= cfg['VOLTO_AREA_RITRATTO'] and not (effetto == 'parallasse' and cfg.get('PARALLASSE_STRATI')):
         return f"ritratto (volto {qc['area_volto']:.0%} della foto)"
     if effetto == 'camera_a_mano' and qc.get('n_volti', 0) >= cfg['GRUPPO_VOLTI']:
         return f"foto di gruppo ({qc['n_volti']} volti): l'avvicinamento taglierebbe le persone ai lati"
