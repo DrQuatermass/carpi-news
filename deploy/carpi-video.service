@@ -15,9 +15,9 @@ Environment=OMP_NUM_THREADS=1
 Environment=OPENBLAS_NUM_THREADS=1
 Environment=VIDEO_ONNX_THREADS=1
 Environment=PYTHONUNBUFFERED=1
-# Picco misurato ~560 MB con Depth Anything V2 small: se sfora, il kernel uccide questo
+# Picco misurato sul server 777 MB (RSS, foto 2560 px, Depth Anything V2 small): se sfora, il kernel uccide questo
 # processo e non gunicorn o PostgreSQL. Restart lo rialza e il recupero rifa' l'articolo.
-MemoryHigh=750M
+MemoryHigh=850M
 MemoryMax=900M
 Restart=on-failure
 RestartSec=30

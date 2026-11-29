@@ -44,7 +44,7 @@ Apache serve gia' `/media/` dal disco: niente da cambiare.
 
 ## 4. Prova a mano prima del servizio
 
-Carica i modelli nel processo del comando (~560 MB): con 1,9 GB di RAM fermare prima i monitor.
+Carica i modelli nel processo del comando (picco ~780 MB sul server): con 1,9 GB di RAM fermare prima i monitor.
 
 ```bash
 sudo systemctl stop carpi-monitors
