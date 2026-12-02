@@ -220,7 +220,11 @@ def home(request):
 
     # ARTICOLI SPOTLIGHT: massimo 4 articoli in evidenza (SOLO in homepage senza filtri)
     if (not categoria or categoria == 'tutti') and not comune:
-        articoli_spotlight = articoli_query.filter(spotlight=True).order_by('-data_pubblicazione')[:4]
+        # Un evento gia' passato in evidenza fa sembrare il sito fermo: esce dallo spotlight
+        # (resta nella griglia normale) dal giorno dopo la data dell'evento.
+        articoli_spotlight = articoli_query.filter(spotlight=True).filter(
+            models.Q(data_evento__isnull=True) | models.Q(data_evento__gte=timezone.localdate())
+        ).order_by('-data_pubblicazione')[:4]
         # ARTICOLI NORMALI: escludi i 4 spotlight mostrati, includi eventuali spotlight in eccesso
         spotlight_ids = [a.id for a in articoli_spotlight]
         articoli_list = articoli_query.exclude(id__in=spotlight_ids).order_by('-data_pubblicazione')
