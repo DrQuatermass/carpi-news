@@ -148,7 +148,18 @@ class Command(BaseCommand):
         r"(?:\s+(\d{4}))?", re.IGNORECASE)
     MAX_IN_CORSO = 3
     RE_MOSTRA = re.compile(r'\b(mostra|mostre|esposizion|personale\b|collettiva\b|visitabil)', re.IGNORECASE)
-    RE_NON_MOSTRA = re.compile(r'\b(festival|rassegn|cartellone|stagione|concors|iscrizion)', re.IGNORECASE)
+    RE_NON_MOSTRA = re.compile(r'\b(festival|rassegn|cartellone|stagione|concors|iscrizion|mercatin'
+                               r'|visit[ae] guidat|laboratori|lezione|conferenz)', re.IGNORECASE)
+    # La scheda deve parlare della mostra stessa: apertura, durata, inaugurazione. Senza
+    # questo passavano gli appuntamenti singoli che la nominano (presentazioni in Loria di
+    # mostre a Parma e Ferrara, pause pranzo al museo, visite guidate, laboratori), con il
+    # link a un incontro gia' passato (2/12/2026: Man Ray e Monet-Kandinsky)
+    RE_SCHEDA_MOSTRA = re.compile(
+        r"\b(dal\s+\d|dall'\s?\d|fino\s+a|visitabil|inaugur|vernissage|apr(e|ono|ir[aà])\b|apertura"
+        r"|presentat[ao]\s+la\s+mostra)", re.IGNORECASE)
+    RE_APPUNTAMENTO_SU_MOSTRA = re.compile(
+        r"\b(presentazione\s+della\s+mostra|in\s+corso\s+(a|al|alla|allo|ai|presso|nel|nella)\b"
+        r"|nell'ambito\s+della\s+mostra|collegat[oa]\s+alla\s+mostra|laboratori)", re.IGNORECASE)
 
     def fine_evento(self, testo, inizio):
         """Ultima data di chiusura esplicita nel testo ("fino al ..."), o None."""
@@ -165,6 +176,15 @@ class Command(BaseCommand):
             if d >= inizio and (fine is None or d > fine):
                 fine = d
         return fine
+
+    def e_scheda_di_mostra(self, e):
+        """True se l'articolo presenta una mostra (aperta per giorni), non un appuntamento
+        singolo che ne parla. Si guardano solo titolo e sommario."""
+        intestazione = f"{e.titolo} {e.sommario or ''}"
+        return bool(self.RE_MOSTRA.search(intestazione)
+                    and self.RE_SCHEDA_MOSTRA.search(intestazione)
+                    and not self.RE_APPUNTAMENTO_SU_MOSTRA.search(intestazione)
+                    and not self.RE_NON_MOSTRA.search(e.titolo or ''))
 
     def eventi_in_corso(self, target_date, escludi=()):
         """Eventi iniziati negli ultimi 120 giorni che nel testo dichiarano una chiusura >= oggi.
@@ -183,8 +203,7 @@ class Command(BaseCommand):
             # Solo mostre: rassegne e festival hanno date sparse e finivano in pagina anche nei
             # giorni senza appuntamenti. La parola va cercata in titolo e sommario: nel testo
             # bastava "installazioni" in un festival (6/11: festival delle IntelligenzE)
-            intestazione = f"{e.titolo} {e.sommario or ''}"
-            if not self.RE_MOSTRA.search(intestazione) or self.RE_NON_MOSTRA.search(e.titolo or ''):
+            if not self.e_scheda_di_mostra(e):
                 continue
             fine = self.fine_evento(testo, e.data_evento)
             if fine and fine >= target_date:
@@ -300,6 +319,7 @@ COME SCRIVERLA:
 - In ogni blocco, prima cos'è e per chi è, poi in una frase finale le informazioni pratiche: orario, luogo con indirizzo, costo o ingresso libero, come prenotare. Se un dato manca nella scheda cercalo; se non lo trovi, non scriverlo, non stimarlo e non dire che manca.
 - Metti prima gli eventi di oggi in ordine di orario; quelli "in corso" (mostre) vanno in fondo, presentati come ancora aperti, con la data di chiusura e l'orario di oggi.
 - Una mostra "in corso" che secondo la scheda oggi ({giorno_settimana}) è chiusa (per esempio apre solo nel fine settimana) va tolta del tutto: niente blocco, niente accenno.
+- Togli del tutto anche una mostra "in corso" la cui scheda racconta in realtà un appuntamento singolo già passato (una presentazione, una visita guidata, un incontro) o una mostra allestita fuori dalla provincia di Modena.
 - Il primo paragrafo deve contare solo gli appuntamenti che poi presenti.
 - Chiudi con l'ultimo evento: niente frase finale di riepilogo, niente "scegliete il vostro", niente promemoria sulla rubrica (lo aggiunge il sistema).
 - Tono caldo e locale, ironia leggera solo dove l'evento la regge. Niente aggettivi promozionali ("imperdibile", "da non perdere", "straordinario").
