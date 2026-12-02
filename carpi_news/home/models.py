@@ -152,6 +152,10 @@ class Articolo(models.Model):
         help_text="Fino a 3 nomi utente Instagram (senza @, separati da spazio o virgola) invitati a "
                   "firmare con noi carosello, foto e Reel: se accettano dall'app, il post compare anche "
                   "sul loro profilo. Compilare prima di approvare. Si aggiungono a quelli fissi del monitor.")
+    ig_collaboratori_ai = models.CharField(
+        "Collaboratori scelti dall'AI", max_length=200, null=True, blank=True,
+        help_text="Account dell'elenco Collaboratori Instagram scelti dall'AI insieme ai punti chiave, "
+                  "alla pubblicazione. Null: non ancora scelti; vuoto: nessuno.")
 
     # CAMPI PUBBLIREDAZIONALE
     is_pubbliredazionale = models.BooleanField(default=False, help_text="È un articolo pubbliredazionale", db_index=True)
@@ -1148,3 +1152,67 @@ class TokenSocial(models.Model):
 
     def __str__(self):
         return self.nome
+
+
+class CollaboratoreInstagram(models.Model):
+    """Account Instagram invitati come collaboratori dei post degli articoli che li riguardano.
+
+    Dal 2/12/2026 (home/collaboratori_ig.py). Un articolo riguarda l'account se viene da uno dei
+    suoi monitor o se l'AI lo sceglie leggendo la descrizione, insieme ai punti chiave. L'invito parte
+    da solo finche' "Invita in automatico" e' acceso; dopo COLLAB_IG_MAX_SENZA_RISPOSTA inviti di
+    fila rifiutati o lasciati in attesa si spegne da solo (controlla_inviti_instagram)."""
+    username = models.CharField("Nome utente", max_length=30, unique=True,
+                                help_text="Senza @, come compare su instagram.com/<nome>")
+    nome = models.CharField(max_length=120, blank=True)
+    descrizione = models.TextField(
+        blank=True,
+        help_text="Chi e' e di cosa si occupa, in una o due righe (es. teatro della citta': stagione di "
+                  "prosa, musica e danza al Teatro Comunale). La legge l'AI per decidere se l'articolo lo "
+                  "riguarda. Vuota: l'AI non lo propone mai (resta l'invito dai monitor o a mano).")
+    monitor = models.ManyToManyField(
+        'MonitorConfig', blank=True, related_name='collaboratori_instagram',
+        help_text="Gli articoli di questi monitor riguardano sempre l'account.")
+    invita = models.BooleanField(
+        "Invita in automatico", default=True,
+        help_text="Si spegne da solo dopo troppi inviti senza risposta. Riaccendendolo il conteggio riparte da zero.")
+    senza_risposta = models.PositiveSmallIntegerField(
+        "Inviti di fila senza risposta", default=0,
+        help_text="Rifiutati o ancora in attesa dopo il tempo di attesa. Torna a zero al primo accettato.")
+    ultimo_accettato = models.DateTimeField(null=True, blank=True)
+    follower = models.PositiveIntegerField(null=True, blank=True)
+    note = models.TextField(blank=True, help_text="Contatti, data della richiesta, risposta...")
+    aggiornato = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Collaboratore Instagram"
+        verbose_name_plural = "Collaboratori Instagram"
+        ordering = ['-invita', 'username']
+
+    def __str__(self):
+        return f"@{self.username}"
+
+
+class InvitoCollaboratore(models.Model):
+    """Un invito a firmare i post Instagram di un articolo (carosello o foto, e Reel)."""
+    STATI = [
+        ('attesa', 'In attesa'),
+        ('accettato', 'Accettato'),
+        ('rifiutato', 'Rifiutato'),
+        ('scaduto', 'Nessuna risposta'),
+        ('non_inviato', 'Non inviato (rifiutato da Meta)'),
+    ]
+    collaboratore = models.ForeignKey(CollaboratoreInstagram, on_delete=models.CASCADE, related_name='inviti')
+    articolo = models.ForeignKey(Articolo, on_delete=models.CASCADE, related_name='inviti_collaboratori')
+    media_ids = models.JSONField(default=list, blank=True)
+    stato = models.CharField(max_length=12, choices=STATI, default='attesa', db_index=True)
+    creato = models.DateTimeField(auto_now_add=True)
+    controllato = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Invito Instagram"
+        verbose_name_plural = "Inviti Instagram"
+        unique_together = [('collaboratore', 'articolo')]
+        ordering = ['-creato']
+
+    def __str__(self):
+        return f"@{self.collaboratore.username} - {self.articolo.titolo[:40]} ({self.get_stato_display()})"

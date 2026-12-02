@@ -407,6 +407,10 @@ class SocialMediaManager:
                 media_ids.append(instagram_media_id)
                 log.instagram_media_ids = media_ids[-50:]
                 log.save(update_fields=['instagram_media_ids', 'updated_at'])
+        if success and instagram_media_id and platform in ('instagram', 'instagram_reel'):
+            # Collaboratori invitati su questo post: se ne leggera' l'esito (home/collaboratori_ig.py)
+            from home.collaboratori_ig import registra_inviti
+            registra_inviti(articolo, instagram_media_id)
 
     def _refresh_facebook_link_preview(self, article_url: str, access_token: str) -> None:
         """

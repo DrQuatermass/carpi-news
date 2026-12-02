@@ -3508,13 +3508,14 @@ class ThreadsTests(TestCase):
         self.assertEqual(log.shared_url, 'https://x')
 
 
-class CollaboratoriInstagramTests(SimpleTestCase):
+class CollaboratoriInstagramTests(TestCase):
     """Collaboratori Instagram (home/collaboratori_ig.py), dal 2/12/2026."""
 
     def test_nomi_puliti_senza_doppioni_ne_proprio_account_al_massimo_tre(self):
         from home.collaboratori_ig import collaboratori_per
         monitor = MonitorConfig(name='Teatro', config_data={'ig_collaboratori': ['teatrocarpi', 'bibliotecaloria']})
-        a = Articolo(titolo='T', ig_collaboratori='@CarpiFC, ombra_del_portico  teatrocarpi; nome non valido!')
+        a = Articolo(titolo='T', categoria='Sport',
+                     ig_collaboratori='@CarpiFC, ombra_del_portico  teatrocarpi; nome non valido!')
         a.monitor_origine = monitor
         self.assertEqual(collaboratori_per(a), ['CarpiFC', 'teatrocarpi', 'nome'])
 
@@ -3565,3 +3566,140 @@ class CollaboratoriInstagramTests(SimpleTestCase):
                                   collaborators='["teatrocarpi"]' if atteso else '')
             dati = post.call_args_list[0].kwargs['data']
             self.assertEqual('collaborators' in dati, atteso)
+
+    def _elenco(self):
+        from home.models import CollaboratoreInstagram
+        CollaboratoreInstagram.objects.all().delete()
+        self.teatro = CollaboratoreInstagram.objects.create(username='teatrocarpi', descrizione='Teatro comunale')
+        self.biblio = CollaboratoreInstagram.objects.create(username='bibliocarpi', descrizione='Biblioteca',
+                                                            invita=False)
+        CollaboratoreInstagram.objects.create(username='comune', descrizione='')
+
+    def test_monitor_invita_tutti_tranne_i_fermati(self):
+        from home.collaboratori_ig import collaboratori_per, fermati_per
+        self._elenco()
+        monitor = MonitorConfig.objects.create(name='Teatro prova', base_url='https://x.it', scraper_type='html')
+        self.teatro.monitor.add(monitor)
+        self.biblio.monitor.add(monitor)
+        a = Articolo(titolo='Stagione 2027', sommario='', categoria='Cultura & Eventi', ig_collaboratori_ai='')
+        a.monitor_origine = monitor
+        self.assertEqual(collaboratori_per(a), ['teatrocarpi'])
+        self.assertEqual(fermati_per(a), ['bibliocarpi'])
+        # i nomi scritti nell'articolo vengono prima, al massimo tre in tutto
+        a.ig_collaboratori = 'uno due tre'
+        self.assertEqual(collaboratori_per(a), ['uno', 'due', 'tre'])
+
+    def _risposta_ai(self, testo):
+        from types import SimpleNamespace
+        risposta = Mock()
+        risposta.usage.input_tokens = risposta.usage.output_tokens = 1
+        risposta.content = [SimpleNamespace(type='text', text=testo)]
+        client = Mock()
+        client.messages.create.return_value = risposta
+        return client
+
+    def test_ai_sceglie_con_i_punti_tra_i_candidati_attivi(self):
+        from home.collaboratori_ig import collaboratori_per
+        self._elenco()
+        a = Articolo.objects.create(titolo='Concerto al Teatro Comunale', contenuto='<p>T</p>', sommario='S.',
+                                    categoria='Cultura & Eventi')
+        client = self._risposta_ai('{"punti": ["Uno.", "Due.", "Tre."], "tono": "vivace", '
+                                   '"collaboratori": ["@TeatroCarpi", "bibliocarpi", "inventato"]}')
+        with self.settings(ANTHROPIC_API_KEY='k'), patch('anthropic.Anthropic', return_value=client),                 patch('home.api_usage_tracker.APIUsageTracker.track_anthropic'):
+            self.assertEqual(collaboratori_per(a), ['teatrocarpi'])
+        prompt = client.messages.create.call_args.kwargs['messages'][0]['content']
+        self.assertIn('- teatrocarpi: Teatro comunale', prompt)
+        self.assertNotIn('bibliocarpi', prompt)     # fermato
+        self.assertNotIn('- comune', prompt)        # senza descrizione
+        a.refresh_from_db()
+        self.assertEqual((a.reel_punti, a.reel_tono, a.ig_collaboratori_ai), ('Uno.\nDue.\nTre.', 'vivace', 'teatrocarpi'))
+        # gia' scelti: nessuna nuova chiamata
+        with self.settings(ANTHROPIC_API_KEY='k'), patch('anthropic.Anthropic') as nuovo:
+            self.assertEqual(collaboratori_per(a), ['teatrocarpi'])
+        nuovo.assert_not_called()
+
+    def test_punti_scritti_a_mano_scelta_a_parte_che_non_li_tocca(self):
+        from home.collaboratori_ig import collaboratori_per
+        self._elenco()
+        a = Articolo.objects.create(titolo='Al Teatro', contenuto='<p>T</p>', sommario='S.',
+                                    categoria='Sport', reel_punti='Mio punto')
+        client = self._risposta_ai('{"punti": ["Uno.", "Due.", "Tre."], "tono": "neutro", "collaboratori": []}')
+        with self.settings(ANTHROPIC_API_KEY='k'), patch('anthropic.Anthropic', return_value=client),                 patch('home.api_usage_tracker.APIUsageTracker.track_anthropic'):
+            self.assertEqual(collaboratori_per(a), [])
+        a.refresh_from_db()
+        self.assertEqual((a.reel_punti, a.ig_collaboratori_ai), ('Mio punto', ''))
+
+    def test_fuori_categoria_nessuna_chiamata_a_mano_sempre(self):
+        from home.collaboratori_ig import collaboratori_per
+        self._elenco()
+        monitor = MonitorConfig(name='Teatro', config_data={'ig_collaboratori': ['dalmonitor']})
+        a = Articolo(titolo='Lavori al Teatro Comunale', sommario='', categoria='Attualità')
+        a.monitor_origine = monitor
+        with self.settings(ANTHROPIC_API_KEY='k'), patch('anthropic.Anthropic') as ai:
+            self.assertEqual(collaboratori_per(a), [])
+            a.ig_collaboratori = 'scrittoamano'
+            self.assertEqual(collaboratori_per(a), ['scrittoamano'])
+        ai.assert_not_called()
+        a.ig_collaboratori_ai = 'teatrocarpi'
+        with self.settings(COLLAB_IG_CATEGORIE='Attualità'):
+            self.assertEqual(collaboratori_per(a), ['scrittoamano', 'dalmonitor', 'teatrocarpi'])
+
+    def _articolo_salvato(self, titolo='Concerto al Teatro Comunale'):
+        return Articolo.objects.create(titolo=titolo, contenuto='<p>T</p>', sommario='S.', approvato=False,
+                                       categoria='Cultura & Eventi', ig_collaboratori_ai='teatrocarpi')
+
+    def test_post_riuscito_registra_invito(self):
+        from home.models import InvitoCollaboratore
+        self._elenco()
+        a = self._articolo_salvato()
+        manager = SocialMediaManager()
+        manager._finalize_publication(a, 'instagram', True, instagram_media_id='m1')
+        manager._finalize_publication(a, 'instagram_reel', True, instagram_media_id='m2')
+        invito = InvitoCollaboratore.objects.get(articolo=a)
+        self.assertEqual(invito.collaboratore.username, 'teatrocarpi')
+        self.assertEqual(invito.media_ids, ['m1', 'm2'])
+
+    def _esito(self, stati_per_media, ore_fa=1):
+        """Un invito su due post con gli stati dati ({media: stato o None}), poi il controllo."""
+        from home.collaboratori_ig import controlla_inviti
+        from home.models import InvitoCollaboratore
+        a = self._articolo_salvato(f'Teatro Comunale {InvitoCollaboratore.objects.count()}')
+        invito = InvitoCollaboratore.objects.create(collaboratore=self.teatro, articolo=a,
+                                                    media_ids=list(stati_per_media))
+        InvitoCollaboratore.objects.filter(pk=invito.pk).update(creato=timezone.now() - timedelta(hours=ore_fa))
+
+        def finto_get(url, params=None, timeout=None):
+            media = url.split('/')[-2]
+            stato = stati_per_media[media]
+            dati = [{'username': 'teatrocarpi', 'invite_status': stato}] if stato else []
+            r = Mock(status_code=200)
+            r.json.return_value = {'data': dati}
+            return r
+
+        with patch('home.collaboratori_ig.requests.get', side_effect=finto_get):
+            controlla_inviti(token='tok')
+        invito.refresh_from_db()
+        self.teatro.refresh_from_db()
+        return invito.stato
+
+    def test_esiti_e_stop_dopo_tre_senza_risposta(self):
+        self._elenco()
+        self.assertEqual(self._esito({'m1': 'Pending'}), 'attesa')          # troppo presto
+        self.assertEqual(self.teatro.senza_risposta, 0)
+        self.assertEqual(self._esito({'m2': 'Pending'}, ore_fa=80), 'scaduto')
+        self.assertEqual(self._esito({'m3': 'Declined', 'm4': 'Declined'}), 'rifiutato')
+        self.assertTrue(self.teatro.invita)
+        self.assertEqual(self.teatro.senza_risposta, 2)
+        self.assertEqual(self._esito({'m5': None}), 'non_inviato')         # Meta lo ha tolto: non conta
+        self.assertEqual(self.teatro.senza_risposta, 2)
+        self.assertEqual(self._esito({'m6': 'Pending'}, ore_fa=80), 'scaduto')
+        self.assertFalse(self.teatro.invita)
+        self.assertIn('Fermato in automatico', self.teatro.note)
+
+    def test_un_si_azzera_il_conteggio(self):
+        self._elenco()
+        self.assertEqual(self._esito({'m1': 'Declined'}), 'rifiutato')
+        self.assertEqual(self._esito({'m2': 'Pending', 'm3': 'Accepted'}), 'accettato')
+        self.assertEqual(self.teatro.senza_risposta, 0)
+        self.assertIsNotNone(self.teatro.ultimo_accettato)
+

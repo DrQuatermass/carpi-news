@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.http import HttpResponse, JsonResponse
 from django.urls import path, reverse
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django.shortcuts import redirect, render
 from django.contrib import messages
@@ -11,6 +11,8 @@ from .models import (
     APIUsage,
     Articolo,
     ArticoloEliminato,
+    CollaboratoreInstagram,
+    InvitoCollaboratore,
     ChatbotConversation,
     CondivisioneGruppo,
     GeocodeCache,
@@ -321,7 +323,7 @@ class ArticoloAdmin(admin.ModelAdmin):
                     'fields': ('richieste_modifica', 'fonti_web_display', 'rigenera_button')
                 }),
                 ('Reel', {
-                    'fields': ('reel_punti', 'reel_tono', 'reel_brano', 'ig_collaboratori'),
+                    'fields': ('reel_punti', 'reel_tono', 'reel_brano', 'ig_collaboratori', 'collaboratori_ig_display'),
                     'description': "Il reel mostra il titolo e poi queste frasi, una schermata per riga. "
                                    "Se le scrivi prima di approvare, il reel usa le tue; se lasci vuoto le "
                                    "scrive l'AI alla pubblicazione e le trovi qui. Correggerle dopo vale "
@@ -361,10 +363,33 @@ class ArticoloAdmin(admin.ModelAdmin):
 
     def get_readonly_fields(self, request, obj=None):
         """Readonly fields dinamici"""
-        base_readonly = ['rigenera_button', 'rielabora_button', 'cerca_immagine_button', 'views', 'fonti_web_display', 'total_price']
+        base_readonly = ['rigenera_button', 'rielabora_button', 'cerca_immagine_button', 'views', 'fonti_web_display', 'total_price', 'collaboratori_ig_display']
         if obj and obj.is_pubbliredazionale:
             return base_readonly + ['interview_data']
         return base_readonly
+
+    @admin.display(description='Inviti Instagram')
+    def collaboratori_ig_display(self, obj):
+        """Chi ricevera' l'invito a co-firmare carosello e Reel, e chi e' stato fermato."""
+        if not obj or not obj.pk:
+            return '-'
+        from home.collaboratori_ig import collaboratori_per, fermati_per, inviti_automatici
+        invitati = collaboratori_per(obj, scegli=False)
+        fermati = fermati_per(obj)
+        righe = ['Invito a: ' + (', '.join('@' + n for n in invitati) if invitati else 'nessuno')]
+        if not inviti_automatici(obj):
+            righe.append("Categoria senza inviti automatici: solo i nomi scritti a mano")
+        elif obj.ig_collaboratori_ai is None:
+            righe.append("Gli altri dall'elenco li sceglie l'AI alla pubblicazione, con i punti chiave")
+        else:
+            righe.append("Scelti dall'AI: " + (', '.join('@' + n for n in obj.ig_collaboratori_ai.split())
+                                                  or 'nessuno'))
+        if fermati:
+            righe.append("Non invitati, fermati perche' non rispondevano: " + ', '.join('@' + n for n in fermati)
+                         + ' (per invitarli comunque scrivili nel campo sopra)')
+        for invito in obj.inviti_collaboratori.select_related('collaboratore'):
+            righe.append(f"Esito @{invito.collaboratore.username}: {invito.get_stato_display()}")
+        return format_html_join(mark_safe('<br>'), '{}', ((r,) for r in righe))
 
     def spotlight_display(self, obj):
         """Mostra se l'articolo è in spotlight"""
@@ -1705,3 +1730,53 @@ class CondivisioneGruppoAdmin(admin.ModelAdmin):
     list_filter = ['gruppo']
     date_hierarchy = 'data'
     raw_id_fields = ['articolo']
+
+
+@admin.register(CollaboratoreInstagram)
+class CollaboratoreInstagramAdmin(admin.ModelAdmin):
+    """Account invitati come collaboratori dei post (home/collaboratori_ig.py)."""
+    list_display = ['username', 'nome', 'invita', 'senza_risposta', 'inviti_30gg', 'accettati',
+                    'ultimo_accettato', 'follower', 'descrizione_breve']
+    list_filter = ['invita']
+    list_editable = ['invita']
+    search_fields = ['username', 'nome', 'descrizione']
+    filter_horizontal = ['monitor']
+    readonly_fields = ['senza_risposta', 'ultimo_accettato', 'aggiornato']
+
+    def get_queryset(self, request):
+        from datetime import timedelta
+        return super().get_queryset(request).annotate(
+            _accettati=Count('inviti', filter=Q(inviti__stato='accettato'), distinct=True),
+            _inviti_30gg=Count('inviti', filter=Q(inviti__creato__gte=timezone.now() - timedelta(days=30)),
+                               distinct=True))
+
+    @admin.display(description='Accettati', ordering='_accettati')
+    def accettati(self, obj):
+        return obj._accettati
+
+    @admin.display(description='Inviti in 30 giorni', ordering='_inviti_30gg')
+    def inviti_30gg(self, obj):
+        return obj._inviti_30gg
+
+    @admin.display(description="Descrizione per l'AI")
+    def descrizione_breve(self, obj):
+        return (obj.descrizione or '')[:120] or '-'
+
+    def save_model(self, request, obj, form, change):
+        # Riacceso a mano: si riparte da zero, altrimenti al prossimo "no" si rispegnerebbe subito
+        if change and 'invita' in form.changed_data and obj.invita:
+            obj.senza_risposta = 0
+        super().save_model(request, obj, form, change)
+
+
+@admin.register(InvitoCollaboratore)
+class InvitoCollaboratoreAdmin(admin.ModelAdmin):
+    """Registro degli inviti: si riempie da solo a ogni post, l'esito lo legge controlla_inviti_instagram."""
+    list_display = ['collaboratore', 'articolo', 'stato', 'creato', 'controllato']
+    list_filter = ['stato', 'collaboratore']
+    search_fields = ['collaboratore__username', 'articolo__titolo']
+    readonly_fields = ['collaboratore', 'articolo', 'media_ids', 'creato', 'controllato']
+    date_hierarchy = 'creato'
+
+    def has_add_permission(self, request):
+        return False

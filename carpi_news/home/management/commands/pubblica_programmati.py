@@ -56,10 +56,23 @@ class Command(BaseCommand):
         finally:
             cache.delete('reel_rimandati_in_corso')
 
+    def _inviti_instagram(self):
+        """Esito degli inviti ai collaboratori Instagram, al massimo ogni 2 ore (home/collaboratori_ig.py)."""
+        if not cache.add('controllo_inviti_instagram', 1, 2 * 3600):
+            return
+        try:
+            from home.collaboratori_ig import controlla_inviti
+            esiti = controlla_inviti()
+            if esiti:
+                self.stdout.write(f"{timezone.localtime():%d/%m %H:%M} inviti Instagram: {esiti}")
+        except Exception as e:
+            self.stderr.write(f"Controllo inviti Instagram fallito: {e}")
+
     def handle(self, *args, **options):
         articoli = list(articoli_da_pubblicare(options['finestra']))
         if not options['dry_run']:
             self._reel_rimandati()
+            self._inviti_instagram()
         if not articoli:
             return
         for a in articoli:

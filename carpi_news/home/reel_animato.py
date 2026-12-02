@@ -111,14 +111,22 @@ Indica anche il tono della musica di sottofondo, una sola parola tra:
 - "neutro": amministrazione, politica, bilanci, servizi, avvisi, economia, scuola;
 - "vivace": feste, spettacoli, sport, iniziative e buone notizie leggere.
 Nel dubbio scegli il piu' sobrio dei due.
-
-Rispondi solo con JSON: {{"punti": ["...", "...", "..."], "tono": "..."}}
+{blocco_collaboratori}
+Rispondi solo con JSON: {{"punti": ["...", "...", "..."], "tono": "..."{json_collaboratori}}}
 
 TITOLO: {titolo}
 
 SOMMARIO: {sommario}
 
 TESTO: {testo}"""
+
+BLOCCO_COLLABORATORI = """
+Scegli infine gli account Instagram da invitare come coautori del post (al massimo 3, anche nessuno). \
+L'invito compare sul loro profilo e lo accettano solo se l'articolo parla davvero di loro: \
+organizzano l'evento, il fatto avviene nella loro sede, sono i protagonisti o l'opera e' loro. \
+Una citazione di passaggio non basta; nel dubbio non sceglierlo: un invito sbagliato viene rifiutato.
+{elenco}
+"""
 
 
 # -----------------------------------------------------------------------------
@@ -139,24 +147,31 @@ def punti_per(articolo) -> list[str]:
     """Punti del reel di un articolo: quelli salvati (scritti a mano o da un reel precedente),
     altrimenti scritti ora dall'AI e salvati, cosi' Facebook e Instagram mostrano le stesse frasi
     e l'AI viene chiamata una volta sola per articolo. Nella stessa chiamata l'AI sceglie il tono
-    della musica (Articolo.reel_tono), che resta quello impostato a mano se c'e'."""
+    della musica (Articolo.reel_tono), che resta quello impostato a mano se c'e', e i collaboratori
+    Instagram dell'elenco (Articolo.ig_collaboratori_ai, home/collaboratori_ig.py)."""
+    from home.collaboratori_ig import candidati_ai
+
     if articolo.pk:
         # Dal database, non dall'oggetto: Facebook e Instagram lavorano in thread diversi, ognuno
         # con la sua copia dell'articolo caricata prima che l'altro salvasse punti e tono
-        salvato = type(articolo).objects.filter(pk=articolo.pk).values_list("reel_punti", "reel_tono").first()
+        salvato = type(articolo).objects.filter(pk=articolo.pk).values_list(
+            "reel_punti", "reel_tono", "ig_collaboratori_ai").first()
         if salvato:
-            articolo.reel_punti, articolo.reel_tono = salvato
+            articolo.reel_punti, articolo.reel_tono, articolo.ig_collaboratori_ai = salvato
     salvati = [r.strip() for r in (getattr(articolo, "reel_punti", "") or "").splitlines() if r.strip()]
     if salvati:
         return salvati[:3]
     if not getattr(settings, 'ANTHROPIC_API_KEY', ''):
         return punti_dal_sommario(articolo)
-    punti, tono = punti_e_tono(articolo)
+    candidati = candidati_ai(articolo) if getattr(articolo, "ig_collaboratori_ai", None) is None else []
+    punti, tono, collaboratori = punti_e_tono(articolo, candidati)
     if not punti:
         return punti_dal_sommario(articolo)
     campi = {"reel_punti": "\n".join(punti)}
     if tono and not getattr(articolo, "reel_tono", ""):
         campi["reel_tono"] = tono
+    if collaboratori is not None:
+        campi["ig_collaboratori_ai"] = " ".join(collaboratori)
     for campo, valore in campi.items():
         setattr(articolo, campo, valore)
     if articolo.pk:
@@ -167,17 +182,30 @@ def punti_per(articolo) -> list[str]:
 
 def punti_chiave(articolo, ripiego: bool = True) -> list[str]:
     """Tre punti chiave scritti dall'AI; prime frasi del sommario se l'AI non e' disponibile."""
-    punti, _ = punti_e_tono(articolo)
+    punti, _, _ = punti_e_tono(articolo)
     return punti or (punti_dal_sommario(articolo) if ripiego else [])
 
 
-def punti_e_tono(articolo) -> tuple:
-    """(punti, tono) chiesti all'AI in una sola chiamata; ([], '') se l'AI non e' disponibile."""
+def _blocco_collaboratori(candidati) -> tuple:
+    if not candidati:
+        return '', ''
+    elenco = '\n'.join(f"- {nome}: {descrizione}" for nome, descrizione in candidati)
+    return (BLOCCO_COLLABORATORI.format(elenco=elenco),
+            ', "collaboratori": ["nome_utente", ...]')
+
+
+def punti_e_tono(articolo, candidati=None) -> tuple:
+    """(punti, tono, collaboratori) chiesti all'AI in una sola chiamata; ([], '', None) se l'AI non
+    e' disponibile. candidati: [(nome utente, descrizione)] tra cui scegliere i collaboratori
+    Instagram; senza candidati collaboratori e' None (non chiesti)."""
     from home.reel_musica import TONI
 
     if not getattr(settings, 'ANTHROPIC_API_KEY', ''):
-        return [], ''
+        return [], '', None
     tono = ''
+    ammessi = {nome.lower(): nome for nome, _ in candidati or []}
+    collaboratori = None
+    blocco, json_collab = _blocco_collaboratori(candidati)
     try:
         import anthropic
         from home.anthropic_params import anthropic_model, response_text, thinking_params
@@ -186,6 +214,8 @@ def punti_e_tono(articolo) -> tuple:
         modello = anthropic_model()
         prompt = PROMPT_PUNTI.format(
             max_car=MAX_CARATTERI_PUNTO,
+            blocco_collaboratori=blocco,
+            json_collaboratori=json_collab,
             titolo=articolo.titolo,
             sommario=_pulisci(articolo.sommario)[:800],
             testo=_pulisci(articolo.contenuto)[:5000],
@@ -208,6 +238,10 @@ def punti_e_tono(articolo) -> tuple:
             punti = [str(p).strip() for p in dati.get('punti', []) if str(p).strip()][:3]
             proposto = str(dati.get('tono') or '').strip().lower()
             tono = proposto if proposto in TONI else tono
+            if ammessi and isinstance(dati.get('collaboratori'), list):
+                scelti = [ammessi[str(n).strip().lstrip('@').lower()] for n in dati['collaboratori']
+                          if str(n).strip().lstrip('@').lower() in ammessi]
+                collaboratori = list(dict.fromkeys(scelti))[:3]
             lunghi = [p for p in punti if len(p) > MAX_CARATTERI_PUNTO]
             if punti and not lunghi:
                 break
@@ -216,13 +250,15 @@ def punti_e_tono(articolo) -> tuple:
                 {'role': 'user', 'content': (
                     f"Troppo lunghi: {', '.join(str(len(p)) for p in punti)} caratteri. Riscrivi i tre punti "
                     f"sotto i {MAX_CARATTERI_PUNTO} caratteri ciascuno, togliendo i dettagli secondari. "
-                    f"Stesso JSON di prima, con il tono.")},
+                    f"Stesso JSON di prima, con tutti i campi.")},
             ]
         if punti:
-            return punti, tono
+            if ammessi and collaboratori is None:
+                collaboratori = []      # chiesti ma senza risposta valida: nessuno
+            return punti, tono, collaboratori
     except Exception as e:
         logger.warning("Reel animato: punti chiave AI non riusciti (%s), uso il sommario", e)
-    return [], ''
+    return [], '', None
 
 
 _LUCCHETTI: dict = {}
