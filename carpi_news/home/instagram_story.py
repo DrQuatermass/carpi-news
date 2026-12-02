@@ -100,7 +100,8 @@ class InstagramVideoPublisher:
                 location_id: str = "",
                 cover_url: str = "",
                 audio_name: str = "",
-                thumb_offset_ms: int = 1000) -> Tuple[bool, str]:
+                thumb_offset_ms: int = 1000,
+                collaborators: str = "") -> Tuple[bool, str]:
         """
         Esegue create_container -> wait -> media_publish.
 
@@ -140,13 +141,16 @@ class InstagramVideoPublisher:
                     data["thumb_offset"] = str(max(0, int(thumb_offset_ms)))
                 if audio_name:
                     data["audio_name"] = audio_name[:50]  # limite IG ~50 char
+                # Account invitati a firmare il Reel (home/collaboratori_ig.py); non per le Storie
+                if collaborators:
+                    data["collaborators"] = collaborators
 
             logger.info(f"IG {self.media_type}: creazione container per {video_url}")
             create_resp = requests.post(create_url, data=data, timeout=30)
             logger.info(f"IG {self.media_type} container: {create_resp.status_code} - {create_resp.text[:500]}")
 
             if create_resp.status_code != 200 and self.media_type == "REELS":
-                optional_keys = {"cover_url", "location_id", "audio_name"}
+                optional_keys = {"cover_url", "location_id", "audio_name", "collaborators"}
                 if optional_keys.intersection(data):
                     fallback_data = {
                         key: value
@@ -396,6 +400,10 @@ class _BaseIgVideoManager:
             location_id = place_id_per(articolo)
         audio_name = getattr(settings, "INSTAGRAM_REEL_AUDIO_NAME", "") if self.MEDIA_TYPE == "REELS" else ""
         cover_url = self._build_cover_url(articolo) if self.MEDIA_TYPE == "REELS" else ""
+        collaborators = ""
+        if self.MEDIA_TYPE == "REELS":
+            from home.collaboratori_ig import parametro_collaboratori
+            collaborators = parametro_collaboratori(articolo)
 
         publisher = InstagramVideoPublisher(ig_user_id, page_token, media_type=self.MEDIA_TYPE)
         success, info = publisher.publish(
@@ -405,6 +413,7 @@ class _BaseIgVideoManager:
             cover_url=cover_url,
             audio_name=audio_name,
             thumb_offset_ms=1000,
+            collaborators=collaborators,
         )
 
         if success:

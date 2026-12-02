@@ -437,6 +437,12 @@ TELEGRAM_AUTO_SHARE = os.getenv('TELEGRAM_AUTO_SHARE', 'False').lower() in ['tru
 TELEGRAM_BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN', '')
 TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '')
 
+# Threads (API ufficiale graph.threads.net, dal 2/12/2026; prima via RSS + IFTTT).
+# Token lungo (60 giorni) dell'account Threads: si rinnova da solo, vedi home/threads.py.
+THREADS_AUTO_SHARE = os.getenv('THREADS_AUTO_SHARE', 'False').lower() in ['true', '1', 'yes']
+THREADS_ACCESS_TOKEN = os.getenv('THREADS_ACCESS_TOKEN', '')
+THREADS_USER_ID = os.getenv('THREADS_USER_ID', 'me')
+
 # Facebook (condivisione diretta tramite Graph API)
 FACEBOOK_AUTO_SHARE = os.getenv('FACEBOOK_AUTO_SHARE', 'False').lower() in ['true', '1', 'yes']
 FACEBOOK_PAGE_ID = os.getenv('FACEBOOK_PAGE_ID', '')

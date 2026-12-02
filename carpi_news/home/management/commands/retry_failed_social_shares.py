@@ -26,6 +26,7 @@ PLATFORMS = [
     "instagram",
     "instagram_story",
     "instagram_reel",
+    "threads",
 ]
 
 

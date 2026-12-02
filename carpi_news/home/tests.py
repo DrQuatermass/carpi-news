@@ -3411,3 +3411,157 @@ class TestoPostFacebookTests(SimpleTestCase):
     def test_senza_sommario_resta_il_titolo(self):
         a = Articolo(titolo='Nuova piazza a Limidi', sommario='', spunto_social='')
         self.assertEqual(self._messaggio(a), 'Nuova piazza a Limidi')
+
+
+class ThreadsTests(TestCase):
+    """Pubblicazione su Threads (home/threads.py), dal 2/12/2026 al posto di IFTTT."""
+
+    def setUp(self):
+        cache.clear()
+        self.articolo = Articolo.objects.create(
+            titolo='Nuova piazza a Limidi', contenuto='<p>Testo</p>',
+            sommario='Via Papotti diventa una piazza.', spunto_social='Voi come la vorreste?',
+            comune='Carpi', approvato=False,
+        )
+
+    @staticmethod
+    def _risposta(status, dati):
+        r = Mock(status_code=status, text=json.dumps(dati))
+        r.json.return_value = dati
+        return r
+
+    def test_testo_sommario_e_domanda(self):
+        from home.threads import testo_post
+        self.assertEqual(testo_post(self.articolo), 'Via Papotti diventa una piazza.\n\nVoi come la vorreste?')
+
+    def test_testo_lungo_tagliato_a_500(self):
+        from home.threads import testo_post
+        self.articolo.sommario = 'parola ' * 200
+        testo = testo_post(self.articolo)
+        self.assertLessEqual(len(testo), 500)
+        self.assertTrue(testo.endswith('...'))
+
+    def test_senza_sommario_usa_titolo(self):
+        from home.threads import testo_post
+        self.articolo.sommario = ''
+        self.assertEqual(testo_post(self.articolo), 'Nuova piazza a Limidi')
+
+    @override_settings(THREADS_ACCESS_TOKEN='tok', THREADS_USER_ID='me')
+    def test_pubblica_con_link_e_argomento(self):
+        from home import threads
+        posts = [self._risposta(200, {'id': 'c1'}), self._risposta(200, {'id': 'p1'})]
+        with patch('home.threads.rinnova_token', return_value='tok'), \
+                patch('home.threads.requests.post', side_effect=posts) as post:
+            ok, post_id, link = threads.pubblica_articolo(self.articolo)
+        self.assertTrue(ok)
+        self.assertEqual(post_id, 'p1')
+        dati = post.call_args_list[0].kwargs['data']
+        self.assertEqual(dati['media_type'], 'TEXT')
+        self.assertEqual(dati['topic_tag'], 'Carpi')
+        self.assertIn('utm_source=threads', dati['link_attachment'])
+        self.assertEqual(post.call_args_list[1].kwargs['data']['creation_id'], 'c1')
+
+    @override_settings(THREADS_ACCESS_TOKEN='tok')
+    def test_argomento_rifiutato_riprova_senza(self):
+        from home import threads
+        posts = [self._risposta(400, {'error': {'code': 100, 'message': 'topic'}}),
+                 self._risposta(200, {'id': 'c1'}), self._risposta(200, {'id': 'p1'})]
+        with patch('home.threads.rinnova_token', return_value='tok'), \
+                patch('home.threads.requests.post', side_effect=posts) as post:
+            ok, _id, _link = threads.pubblica_articolo(self.articolo)
+        self.assertTrue(ok)
+        self.assertNotIn('topic_tag', post.call_args_list[1].kwargs['data'])
+
+    @override_settings(THREADS_ACCESS_TOKEN='vecchio')
+    def test_rinnovo_salva_il_nuovo_token(self):
+        from home.models import TokenSocial
+        from home.threads import rinnova_token, token_attuale
+        risposta = self._risposta(200, {'access_token': 'nuovo', 'expires_in': 5184000})
+        with patch('home.threads.requests.get', return_value=risposta):
+            self.assertEqual(rinnova_token(), 'nuovo')
+        self.assertEqual(token_attuale(), 'nuovo')
+        self.assertIsNotNone(TokenSocial.objects.get(nome='threads').scadenza)
+        # Rinnovato da poco: niente nuova chiamata
+        with patch('home.threads.requests.get') as get:
+            self.assertEqual(rinnova_token(), 'nuovo')
+        get.assert_not_called()
+
+    @override_settings(THREADS_ACCESS_TOKEN='vecchio')
+    def test_rinnovo_fallito_tiene_il_token(self):
+        from home.threads import rinnova_token
+        risposta = self._risposta(400, {'error': {'message': 'too new'}})
+        with patch('home.threads.requests.get', return_value=risposta):
+            self.assertEqual(rinnova_token(), 'vecchio')
+        with patch('home.threads.requests.get') as get:
+            rinnova_token()
+        get.assert_not_called()
+
+    def test_manager_non_ripubblica(self):
+        manager = SocialMediaManager()
+        manager.platforms['threads'].update(enabled=True, access_token='tok')
+        with patch('home.threads.pubblica_articolo', return_value=(True, 'p1', 'https://x')) as pub:
+            self.assertTrue(manager._share_to_threads(self.articolo))
+            self.assertTrue(manager._share_to_threads(self.articolo))
+        pub.assert_called_once()
+        log = SocialPublicationLog.objects.get(articolo=self.articolo, platform='threads')
+        self.assertTrue(log.success)
+        self.assertEqual(log.shared_url, 'https://x')
+
+
+class CollaboratoriInstagramTests(SimpleTestCase):
+    """Collaboratori Instagram (home/collaboratori_ig.py), dal 2/12/2026."""
+
+    def test_nomi_puliti_senza_doppioni_ne_proprio_account_al_massimo_tre(self):
+        from home.collaboratori_ig import collaboratori_per
+        monitor = MonitorConfig(name='Teatro', config_data={'ig_collaboratori': ['teatrocarpi', 'bibliotecaloria']})
+        a = Articolo(titolo='T', ig_collaboratori='@CarpiFC, ombra_del_portico  teatrocarpi; nome non valido!')
+        a.monitor_origine = monitor
+        self.assertEqual(collaboratori_per(a), ['CarpiFC', 'teatrocarpi', 'nome'])
+
+    def test_vuoto(self):
+        from home.collaboratori_ig import parametro_collaboratori
+        self.assertEqual(parametro_collaboratori(Articolo(titolo='T')), '')
+
+    def test_carosello_con_collaboratori_e_ripiego_senza(self):
+        manager = SocialMediaManager()
+        articolo = Articolo(titolo='T', slug='t', categoria='Attualità', sommario='S.',
+                            reel_punti='Uno\nDue\nTre', ig_collaboratori='teatrocarpi')
+        schede = [f'https://ombradelportico.it/media/x{i}.jpg' for i in range(5)]
+
+        def risposta(status=200, ident='1'):
+            r = Mock(status_code=status, text='{}')
+            r.json.return_value = {'id': ident}
+            return r
+
+        risposte = [risposta(ident=f'f{i}') for i in range(5)]
+        risposte += [risposta(status=400), risposta(ident='contenitore'), risposta(ident='post1')]
+        chiamate = []
+
+        def finto_post(url, data=None, **kwargs):
+            chiamate.append(dict(data))  # copia: il ripiego modifica lo stesso dizionario
+            return risposte.pop(0)
+
+        with patch.object(manager, '_prepare_instagram_carousel', return_value=schede), \
+                patch('home.social_sharing.requests.post', side_effect=finto_post), \
+                patch('home.social_sharing.time.sleep'), \
+                patch('home.luoghi_meta.place_id_per', return_value=''):
+            esito = manager._pubblica_carosello_instagram(articolo, '123', 'tok', 'Didascalia', 'https://x/f.jpg')
+        self.assertEqual(esito, 'post1')
+        self.assertTrue(all('collaborators' not in d for d in chiamate[:5]))
+        self.assertEqual(json.loads(chiamate[5]['collaborators']), ['teatrocarpi'])
+        self.assertNotIn('collaborators', chiamate[6])
+
+    def test_reel_con_collaboratori_ma_non_storie(self):
+        from home.instagram_story import InstagramVideoPublisher
+        risposta = Mock(status_code=200, text='{}')
+        risposta.json.return_value = {'id': 'c1'}
+        for media_type, atteso in (('REELS', True), ('STORIES', False)):
+            publisher = InstagramVideoPublisher('123', 'tok', media_type=media_type)
+            with patch('home.instagram_story.requests.post', return_value=risposta) as post, \
+                    patch.object(publisher, "_wait_container_ready", return_value=(True, "")), \
+                    patch.object(publisher, "_publish_container", return_value=(True, "p1")), \
+                    patch('home.instagram_story.time.sleep'):
+                publisher.publish('https://x/v.mp4', caption='C',
+                                  collaborators='["teatrocarpi"]' if atteso else '')
+            dati = post.call_args_list[0].kwargs['data']
+            self.assertEqual('collaborators' in dati, atteso)

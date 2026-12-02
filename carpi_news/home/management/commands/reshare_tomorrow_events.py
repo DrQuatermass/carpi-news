@@ -21,7 +21,8 @@ logger = logging.getLogger(__name__)
 # Reel Facebook dal 19/11/2026; Reel e post (carosello) Instagram dal 28/11/2026: il 27/11 i
 # sette eventi del promemoria hanno portato 18 lettori dal post con il link e nessuno da
 # Instagram, e ogni contenuto in piu' nello stesso giorno toglie pubblico agli altri.
-NON_RIPETUTI = ('facebook_reel', 'instagram', 'instagram_reel')
+# Threads (dal 2/12/2026) esce una volta sola, all'approvazione.
+NON_RIPETUTI = ('facebook_reel', 'instagram', 'instagram_reel', 'threads')
 
 
 class Command(BaseCommand):

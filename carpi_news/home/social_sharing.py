@@ -86,8 +86,13 @@ class SocialMediaManager:
                 'account_id': getattr(settings, 'INSTAGRAM_ACCOUNT_ID', None),
                 'access_token': getattr(settings, 'FACEBOOK_ACCESS_TOKEN', None),
             },
+            'threads': {
+                'name': 'Threads',
+                'enabled': getattr(settings, 'THREADS_AUTO_SHARE', False),
+                'access_token': getattr(settings, 'THREADS_ACCESS_TOKEN', None),
+            },
         }
-    
+
     def _normalize_url(self, url: str) -> str:
         """
         Normalizza URL rimuovendo doppi slash e altri problemi comuni
@@ -899,6 +904,12 @@ class SocialMediaManager:
             logger.info("Pubblicazione IG Reel disabilitata")
             results['instagram_reel'] = False
 
+        # Threads: post di testo con la scheda del link (home/threads.py), foto non necessaria
+        if self.platforms['threads']['enabled']:
+            results['threads'] = self._share_to_threads(articolo)
+        else:
+            logger.info("Pubblicazione Threads disabilitata")
+
         # Log risultati finali
         success_count = sum(1 for success in results.values() if success)
         total_count = len(results)
@@ -1109,11 +1120,33 @@ class SocialMediaManager:
                 else:
                     results['instagram_reel'] = False
 
+        # Threads
+        if self.platforms['threads']['enabled'] and should_retry_platform('threads'):
+            results['threads'] = self._share_to_threads(articolo)
+
         success_count = sum(1 for success in results.values() if success)
         total_count = len(results)
         logger.info(f"Retry completato: {success_count}/{total_count} piattaforme")
 
         return results
+
+    def _share_to_threads(self, articolo) -> bool:
+        """Pubblica su Threads con lock e log come le altre piattaforme."""
+        from .threads import pubblica_articolo
+
+        should_share, already_done = self._prepare_publication_slot(articolo, 'threads')
+        if already_done:
+            logger.info(f"Threads: '{articolo.titolo}' gia' pubblicato, skip")
+            return True
+        if not should_share:
+            return False
+        success, id_o_errore, link = pubblica_articolo(articolo)
+        self._finalize_publication(
+            articolo, 'threads', success,
+            None if success else id_o_errore,
+            shared_url=link,
+        )
+        return success
 
     def _share_to_telegram(self, articolo, article_url: str) -> bool:
         """Condivide su Telegram tramite Bot API con foto se disponibile"""
@@ -1548,12 +1581,18 @@ class SocialMediaManager:
             if alt_text:
                 create_data['alt_text'] = alt_text
 
+            # Account invitati a firmare il post (home/collaboratori_ig.py)
+            from home.collaboratori_ig import parametro_collaboratori
+            collaboratori = parametro_collaboratori(articolo)
+            if collaboratori:
+                create_data['collaborators'] = collaboratori
+
             create_response = requests.post(create_url, data=create_data, timeout=30)
             logger.info(f"Instagram container response: {create_response.status_code} - {create_response.text}")
 
-            # Testo alternativo e luogo sono in piu': se Meta li rifiuta non devono far saltare
-            # il post. Si toglie prima l'uno, poi l'altro, e si riprova.
-            for extra in ('alt_text', 'location_id'):
+            # Collaboratori, testo alternativo e luogo sono in piu': se Meta li rifiuta non devono
+            # far saltare il post. Si tolgono uno alla volta, in quest'ordine, e si riprova.
+            for extra in ('collaborators', 'alt_text', 'location_id'):
                 if create_response.status_code == 200 or extra not in create_data:
                     continue
                 logger.warning(
@@ -1663,7 +1702,17 @@ class SocialMediaManager:
             location_id = place_id_per(articolo)
             if location_id:
                 dati['location_id'] = location_id
+            # Collaboratori: solo sul contenitore del carosello, non sulle schede
+            from home.collaboratori_ig import parametro_collaboratori
+            collaboratori = parametro_collaboratori(articolo)
+            if collaboratori:
+                dati['collaborators'] = collaboratori
             risposta = requests.post(media_url, data=dati, timeout=30)
+            if risposta.status_code != 200 and 'collaborators' in dati:
+                logger.warning(f"Instagram: carosello con collaboratori rifiutato, riprovo senza: "
+                               f"{risposta.text[:300]}")
+                dati.pop('collaborators')
+                risposta = requests.post(media_url, data=dati, timeout=30)
             if risposta.status_code != 200 and 'location_id' in dati:
                 logger.warning(f"Instagram: carosello con luogo rifiutato, riprovo senza: {risposta.text[:300]}")
                 dati.pop('location_id')
@@ -1887,6 +1936,13 @@ class SocialMediaManager:
         status['instagram_reel'] = {'name': igr['name'], 'enabled': igr['enabled'],
                                      'configured': igr_ok, 'ready': igr['enabled'] and igr_ok,
                                      'note': 'Video 1080x1920 con musica royalty-free'}
+
+        # Threads
+        th = self.platforms['threads']
+        th_ok = bool(th['access_token'])
+        status['threads'] = {'name': th['name'], 'enabled': th['enabled'],
+                             'configured': th_ok, 'ready': th['enabled'] and th_ok,
+                             'note': 'Post di testo con scheda del link, token rinnovato da solo'}
 
         # RSS Twitter
         status['rss_managed'] = {

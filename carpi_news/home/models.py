@@ -147,6 +147,11 @@ class Articolo(models.Model):
         help_text="File del sottofondo scelto per questo articolo (lo stesso su Facebook e Instagram). "
                   "Si riempie da solo: i brani di un tono ruotano, nessuno torna prima che siano usciti gli altri.")
     reel_brano_scelto = models.DateTimeField("Brano scelto il", null=True, blank=True, editable=False)
+    ig_collaboratori = models.CharField(
+        "Collaboratori Instagram", max_length=200, blank=True,
+        help_text="Fino a 3 nomi utente Instagram (senza @, separati da spazio o virgola) invitati a "
+                  "firmare con noi carosello, foto e Reel: se accettano dall'app, il post compare anche "
+                  "sul loro profilo. Compilare prima di approvare. Si aggiungono a quelli fissi del monitor.")
 
     # CAMPI PUBBLIREDAZIONALE
     is_pubbliredazionale = models.BooleanField(default=False, help_text="È un articolo pubbliredazionale", db_index=True)
@@ -697,6 +702,7 @@ class SocialPublicationLog(models.Model):
         ('instagram', 'Instagram'),
         ('instagram_story', 'Instagram Story'),
         ('instagram_reel', 'Instagram Reel'),
+        ('threads', 'Threads'),
     ]
 
     articolo = models.ForeignKey(Articolo, on_delete=models.CASCADE, related_name='social_publications')
@@ -1124,3 +1130,21 @@ class CondivisioneGruppo(models.Model):
 
     def __str__(self):
         return f"{self.articolo.titolo[:50]} -> {self.gruppo.nome}"
+
+
+class TokenSocial(models.Model):
+    """Token dei social che scadono e si rinnovano da soli (Threads: 60 giorni).
+
+    Il primo token arriva dal .env; quelli rinnovati si salvano qui, cosi' non serve
+    riscrivere il .env e riavviare gunicorn. Non e' nell'admin: e' una credenziale."""
+    nome = models.CharField(max_length=30, unique=True)
+    token = models.TextField()
+    scadenza = models.DateTimeField(null=True, blank=True)
+    aggiornato = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Token social"
+        verbose_name_plural = "Token social"
+
+    def __str__(self):
+        return self.nome
