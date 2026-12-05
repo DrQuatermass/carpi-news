@@ -51,6 +51,15 @@ PAROLE_EVENTO_GENERICHE = {
     'cultura', 'weekend', 'fine settimana', 'stasera', 'sera',
 }
 
+# Saluti: un messaggio fatto solo di queste parole non si cerca negli articoli
+SALUTI = {
+    'ciao', 'salve', 'buongiorno', 'buonasera', 'buonanotte', 'hey', 'ehi', 'ehila', 'hello', 'hi',
+    'grazie', 'ok', 'okay', 'test', 'prova', 'si', 'no', 'bene', 'come', 'stai', 'va', 'tutto',
+}
+# Fra le parole di una frase cercata puo' esserci una preposizione: 'corsi cucina' trova
+# anche 'corsi di cucina', 'san marino carpi' anche 'san marino di carpi'
+SEPARATORE_FRASE = r"[\s'\-]+(?:(?:di|del|della|dello|dei|degli|delle|d|da|a|al|alla|in|e)[\s'\-]+)?"
+
 TIMEFRAME_LEGACY = ['oggi', 'domani', 'ieri', 'weekend', 'settimana', 'mese',
                     'lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato', 'domenica'] + MESI
 
@@ -96,7 +105,7 @@ class Termine:
             if len(parole) == 1 and (parole[0] in STOPWORDS or len(parole[0]) < 2):
                 continue
             pezzi = [_pattern_parola(p) for p in parole]
-            patterns.append(r"[\s'\-]+".join(p for p, _ in pezzi))
+            patterns.append(SEPARATORE_FRASE.join(p for p, _ in pezzi))
             # Nel database basta il pezzo piu' lungo (le frasi si verificano poi sul testo pulito:
             # 'Alex <strong>Bernardi</strong>' non contiene 'alex bernardi')
             self.prefissi.append(max((r for _, r in pezzi), key=len))
@@ -220,6 +229,9 @@ class ChatbotService:
             logger.info(f"Chatbot intent: {intent}")
 
             request_type = intent.get('request_type')
+            if request_type == 'greeting':
+                # Una parola sconosciuta ('eola') puo' essere un nome: prima si cerca
+                intent, request_type = self._saluto_o_ricerca(user_message, intent)
             if request_type in ('greeting', 'help', 'feedback'):
                 return {'response': self._generate_response(intent, [], user_message), 'articles': [],
                         'total_found': 0, 'intent': intent}
@@ -252,6 +264,20 @@ class ChatbotService:
                 'total_found': 0,
                 'intent': {},
             }
+
+    def _saluto_o_ricerca(self, user_message, intent):
+        """L'AI ha preso il messaggio per un saluto: se non e' fatto solo di saluti e le sue
+        parole compaiono negli articoli, diventa una ricerca."""
+        parole = [w for w in re.findall(r'[a-z0-9]+', normalizza(user_message))
+                  if len(w) >= 3 and w not in STOPWORDS]
+        if not parole or all(w in SALUTI for w in parole):
+            return intent, 'greeting'
+        ricerca = {'keywords': parole[:4], 'data_da': None, 'data_a': None, 'campo_data': None,
+                   'categoria': None, 'request_type': 'search', 'articles_needed': 0}
+        if self._search_articles(ricerca):
+            logger.info(f"Saluto trasformato in ricerca: '{user_message}'")
+            return ricerca, 'search'
+        return intent, 'greeting'
 
     def _storico_testuale(self, conversation_history, user_message):
         """Ultimi messaggi della chat come testo ('Utente: ... / Assistente: ...').
@@ -345,6 +371,7 @@ Restituisci SOLO un JSON:
 KEYWORDS (al massimo 4, sono le parole cercate nel testo degli articoli):
 - Solo gli argomenti: nomi, luoghi, organizzazioni, fatti. Niente articoli, preposizioni, verbi generici ("successo", "sono", "fare"), niente "carpi", "notizie", "articoli".
 - Nomi composti e nomi di persona interi in UNA keyword: "alex bernardi", "san marino", "museo della bilancia", "torrione degli spagnoli", "paolo dall'olio", "de rosa".
+- Un'attività o un tipo di cosa NON è un nome: parole separate, con i sinonimi di come può essere scritta in un articolo. "corsi di cucina" -> "corso|corsi|lezione|lezioni|scuola|laboratorio", "cucina".
 - Correggi i refusi evidenti ("evanti" -> eventi, "festiva" -> festival, "trminl" -> terminal).
 - Puoi dare sinonimi stretti nella stessa keyword separati da | ("incidente|scontro", "sindaco|sindaca"). Non allargare il senso.
 - Se la richiesta è solo "eventi"/"cosa fare" in un giorno, keywords = [].
@@ -358,7 +385,7 @@ REQUEST_TYPE:
 - "question": una domanda a cui rispondere con un fatto (chi/cosa/quando/dove/perché/quanto, "a che ora...", "cosa è successo...").
 - "search": cerca articoli su un argomento o un nome (anche una sola parola: "lambrusco", "terminal").
 - "latest": ultime notizie senza argomento ("ultime notizie", "gli ultimi 3 articoli", "ultime di sport").
-- "greeting": saluto o messaggio senza senso ("ciao", "A an").
+- "greeting": saluto o lettere a caso ("ciao", "A an"). Una parola che non conosci può essere un nome (persona, locale, associazione): è "search".
 - "help": domande sul bot o sul sito.
 - "feedback": segnalazioni, correzioni, complimenti o lamentele rivolte alla redazione ("avete scritto l'orario sbagliato", "che bel servizio").
 
@@ -368,6 +395,7 @@ CATEGORIA: solo per richieste generiche di una sezione ("ultime di sport"); con 
 Se c'è una conversazione precedente, il nuovo messaggio può riferirsi ad essa ("e domani?", "dimmi di più", "e lui chi è?"): completa le keywords e le date con quel contesto.
 
 Esempi (oggi = {oggi.isoformat()}):
+- "corsi di cucina a san marino" -> {{"keywords": ["corso|corsi|lezione|lezioni|scuola|laboratorio", "cucina", "san marino"], "data_da": null, "data_a": null, "campo_data": null, "categoria": null, "request_type": "search", "articles_needed": 0}}
 - "Aimag" -> {{"keywords": ["aimag"], "data_da": null, "data_a": null, "campo_data": null, "categoria": null, "request_type": "search", "articles_needed": 0}}
 - "morte alex bernardi" -> {{"keywords": ["alex bernardi", "morte|morto|scomparso|addio|lutto"], "data_da": null, "data_a": null, "campo_data": null, "categoria": null, "request_type": "search", "articles_needed": 0}}
 - "che eventi ci sono domani?" -> {{"keywords": [], "data_da": "{(oggi + timedelta(days=1)).isoformat()}", "data_a": "{(oggi + timedelta(days=1)).isoformat()}", "campo_data": "evento", "categoria": null, "request_type": "search", "articles_needed": 0}}
@@ -558,6 +586,23 @@ Esempi (oggi = {oggi.isoformat()}):
                 return list(query.order_by('data_evento', '-data_pubblicazione'))
             return list(query.order_by('-data_pubblicazione'))
 
+        risultati, mancanti = self._cerca_termini(query, termini, per_eventi, now)
+        self.termini_mancanti = mancanti
+
+        # Una frase che non compare mai ('corsi cucina' in un articolo che dice 'il corso' e
+        # 'scuola di cucina') si riprova parola per parola
+        divisi = self._dividi_frasi(termini, mancanti)
+        if divisi:
+            risultati_divisi, mancanti_divisi = self._cerca_termini(query, divisi, per_eventi, now)
+            if risultati_divisi:
+                risultati, self.termini_mancanti = risultati_divisi, mancanti_divisi
+
+        if per_eventi:
+            risultati.sort(key=lambda a: a.data_evento or date.max)
+        return risultati
+
+    def _cerca_termini(self, query, termini, per_eventi, now):
+        """Articoli che contengono i termini, dal piu' pertinente, e termini che mancano."""
         # Filtro grezzo nel database: almeno un termine (anche solo in parte)
         filtro = Q()
         for t in termini:
@@ -567,18 +612,35 @@ Esempi (oggi = {oggi.isoformat()}):
         candidati = list(query.filter(filtro).order_by(*ordine)[:self.MAX_CANDIDATI])
 
         risultati = self._ordina_per_pertinenza(candidati, termini, now)
+        mancanti = []
         if risultati:
             primo = (normalizza(risultati[0].titolo) + ' ' + normalizza(risultati[0].sommario)
                      + ' ' + normalizza(risultati[0].contenuto))
-            self.termini_mancanti = [t.testo.split('|')[0] for t in termini if not t.conta(primo)]
+            mancanti = [t.testo.split('|')[0] for t in termini if not t.conta(primo)]
             # Se resta un solo termine (es. 'morte' senza il nome cercato) i risultati sono rumore
-            if self.termini_mancanti and len(termini) - len(self.termini_mancanti) < 2:
+            if mancanti and len(termini) - len(mancanti) < 2:
                 risultati = []
-
-        if per_eventi:
-            risultati.sort(key=lambda a: a.data_evento or date.max)
         logger.info(f"Ricerca {[t.testo for t in termini]}: {len(candidati)} candidati, {len(risultati)} pertinenti")
-        return risultati
+        return risultati, mancanti
+
+    @staticmethod
+    def _dividi_frasi(termini, mancanti):
+        """Termini con le frasi non trovate spezzate in parole; None se non c'e' niente da spezzare.
+        Senza risultati 'mancanti' e' vuoto: allora si spezzano tutte le frasi."""
+        nuovi, diviso = [], False
+        for t in termini:
+            parole = [p for p in re.split(r"[\s'\-]+", normalizza(t.testo).strip())
+                      if len(p) >= 3 and p not in STOPWORDS]
+            frase_mancante = not mancanti or t.testo.split('|')[0] in mancanti
+            if '|' not in t.testo and len(parole) >= 2 and frase_mancante:
+                for p in parole:
+                    termine = Termine(p)
+                    if termine.valido:
+                        nuovi.append(termine)
+                diviso = True
+            else:
+                nuovi.append(t)
+        return nuovi if diviso else None
 
     def _ordina_per_pertinenza(self, candidati, termini, now):
         """

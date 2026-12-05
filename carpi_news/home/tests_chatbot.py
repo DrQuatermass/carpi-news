@@ -27,6 +27,10 @@ class TermineTests(SimpleTestCase):
         self.assertEqual(Termine('sindaco|sindaca').conta(normalizza('la sindaca Paola')), 1)
         self.assertFalse(Termine('della').valido)
 
+    def test_preposizione_dentro_la_frase(self):
+        self.assertEqual(Termine('corsi cucina').conta(normalizza('Tornano i corsi di cucina')), 1)
+        self.assertEqual(Termine('san marino carpi').conta(normalizza("A San Marino di Carpi")), 1)
+
     def test_link_ignorati(self):
         testo = normalizza('<a href="https://x.it/aimag-hera">leggi</a> e [qui](https://x.it/aimag)')
         self.assertEqual(Termine('aimag').conta(testo), 0)
@@ -53,6 +57,21 @@ class RicercaTests(TestCase):
         risultati = self.servizio._search_articles({'keywords': ['alex bernardi', 'morte']})
         self.assertEqual(risultati, [])
         self.assertEqual(self.servizio.termini_mancanti, ['alex bernardi'])
+
+    def test_frase_non_trovata_si_cerca_per_parole(self):
+        corso = self._articolo('In cucina con Eola a San Marino di Carpi',
+                               'Torna la scuola di cucina: il corso dura sei serate.')
+        self._articolo('Festa a San Marino', 'Musica e stand.')
+        risultati = self.servizio._search_articles({'keywords': ['corsi cucina', 'san marino']})
+        self.assertEqual(risultati, [corso])
+
+    def test_parola_sconosciuta_non_e_un_saluto(self):
+        corso = self._articolo('In cucina con Eola', 'La rezdora Eola Papazzoni.')
+        intent, tipo = self.servizio._saluto_o_ricerca('eola', {'request_type': 'greeting'})
+        self.assertEqual(tipo, 'search')
+        self.assertEqual(self.servizio._search_articles(intent), [corso])
+        self.assertEqual(self.servizio._saluto_o_ricerca('Ciao!', {'request_type': 'greeting'})[1], 'greeting')
+        self.assertEqual(self.servizio._saluto_o_ricerca('A an', {'request_type': 'greeting'})[1], 'greeting')
 
     def test_titolo_prima_del_testo(self):
         nel_testo = self._articolo('Consiglio comunale', 'Si è parlato anche di Aimag.', giorni_fa=1)
