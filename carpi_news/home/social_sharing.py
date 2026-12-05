@@ -551,7 +551,11 @@ class SocialMediaManager:
             with os.fdopen(tmp_fd, "wb") as tmp:
                 tmp.write(contenuto)
             percorsi = render_instagram_carousel(tmp_path, articolo_slug, title, category or "Notizie", punti)
-            return [f"https://ombradelportico.it/media/images/instagram_temp/{p.name}" for p in percorsi]
+            # ?v=: stesso nome a ogni generazione, e Meta riusava l'immagine gia' scaricata
+            # (copertina col titolo vecchio dopo una correzione, 5/12/2026)
+            versione = int(time.time())
+            return [f"https://ombradelportico.it/media/images/instagram_temp/{p.name}?v={versione}"
+                    for p in percorsi]
         finally:
             try:
                 os.unlink(tmp_path)
@@ -599,7 +603,8 @@ class SocialMediaManager:
                 logger.error(f"Instagram: render template fallito per slug={articolo_slug}")
                 return None
 
-            final_url = f"https://ombradelportico.it/media/images/instagram_temp/{out_path.name}"
+            final_url = (f"https://ombradelportico.it/media/images/instagram_temp/{out_path.name}"
+                         f"?v={int(time.time())}")
             logger.info(f"Instagram: template salvato -> {final_url}")
             return final_url
         finally:

@@ -386,7 +386,9 @@ class _BaseIgVideoManager:
 
         # URL pubblico per Meta (deve essere accessibile da internet)
         video_filename = Path(video_path).name
-        video_url = f"https://ombradelportico.it/media/{self.OUTPUT_SUBDIR}/{video_filename}"
+        # ?v= dalla data del file: stesso nome per articolo, e Meta riusava il video gia' scaricato
+        video_url = (f"https://ombradelportico.it/media/{self.OUTPUT_SUBDIR}/{video_filename}"
+                     f"?v={int(Path(video_path).stat().st_mtime)}")
 
         caption = self._build_caption(articolo)
 
