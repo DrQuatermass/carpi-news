@@ -1283,6 +1283,7 @@ def _get_newsletter_context():
     # Banner orizzontali attivi per la newsletter (max 2, per prioritÃ  poi shuffle)
     try:
         from admin_panel.models import Banner as _Banner
+        from django.urls import reverse
         _now = timezone.now()
         _horizontal = ['both', 'header', 'footer', 'article_top', 'article_middle', 'article_bottom']
         _banners = list(_Banner.objects.filter(
@@ -1305,7 +1306,7 @@ def _get_newsletter_context():
                 _img = _site + _img
             newsletter_banners.append({
                 'image_url': _img,
-                'link_url': f"{_site}/admin-panel/banner/{_b.id}/click/?src=newsletter",
+                'link_url': f"{_site}{reverse('admin_panel:banner_click', args=[_b.id])}?src=newsletter",
                 'alt_text': _b.alt_text or _b.title,
             })
     except Exception:
