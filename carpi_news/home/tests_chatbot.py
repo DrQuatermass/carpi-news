@@ -58,6 +58,10 @@ class RicercaTests(TestCase):
         self.assertEqual(risultati, [])
         self.assertEqual(self.servizio.termini_mancanti, ['alex bernardi'])
 
+    def test_nome_spezzato_non_trova_un_omonimo(self):
+        self._articolo('Bernardi saluta Carpi', "L'addio del ds Bernardi alla squadra.")
+        self.assertEqual(self.servizio._search_articles({'keywords': ['alex bernardi', 'morte|addio']}), [])
+
     def test_frase_non_trovata_si_cerca_per_parole(self):
         corso = self._articolo('In cucina con Eola a San Marino di Carpi',
                                'Torna la scuola di cucina: il corso dura sei serate.')

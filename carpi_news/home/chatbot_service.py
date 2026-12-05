@@ -590,11 +590,12 @@ Esempi (oggi = {oggi.isoformat()}):
         self.termini_mancanti = mancanti
 
         # Una frase che non compare mai ('corsi cucina' in un articolo che dice 'il corso' e
-        # 'scuola di cucina') si riprova parola per parola
-        divisi = self._dividi_frasi(termini, mancanti)
+        # 'scuola di cucina') si riprova parola per parola. Vale solo se ci sono tutte le parole
+        # della frase: 'alex bernardi' non diventa un articolo su un altro Bernardi
+        divisi, parole_divise = self._dividi_frasi(termini, mancanti)
         if divisi:
             risultati_divisi, mancanti_divisi = self._cerca_termini(query, divisi, per_eventi, now)
-            if risultati_divisi:
+            if risultati_divisi and not parole_divise & set(mancanti_divisi):
                 risultati, self.termini_mancanti = risultati_divisi, mancanti_divisi
 
         if per_eventi:
@@ -625,9 +626,9 @@ Esempi (oggi = {oggi.isoformat()}):
 
     @staticmethod
     def _dividi_frasi(termini, mancanti):
-        """Termini con le frasi non trovate spezzate in parole; None se non c'e' niente da spezzare.
-        Senza risultati 'mancanti' e' vuoto: allora si spezzano tutte le frasi."""
-        nuovi, diviso = [], False
+        """Termini con le frasi non trovate spezzate in parole (None se non c'e' niente da
+        spezzare) e le parole spezzate. Senza risultati 'mancanti' e' vuoto: si spezzano tutte."""
+        nuovi, divise = [], set()
         for t in termini:
             parole = [p for p in re.split(r"[\s'\-]+", normalizza(t.testo).strip())
                       if len(p) >= 3 and p not in STOPWORDS]
@@ -637,10 +638,10 @@ Esempi (oggi = {oggi.isoformat()}):
                     termine = Termine(p)
                     if termine.valido:
                         nuovi.append(termine)
-                diviso = True
+                        divise.add(p)
             else:
                 nuovi.append(t)
-        return nuovi if diviso else None
+        return (nuovi if divise else None), divise
 
     def _ordina_per_pertinenza(self, candidati, termini, now):
         """
