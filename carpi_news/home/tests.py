@@ -513,6 +513,17 @@ class ShareLinkTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertIsNone(cache.get(f"articolo_ctx_{self.articolo.slug}"))
 
+    def test_saving_article_refreshes_cached_detail_page(self):
+        url = reverse("dettaglio_articolo", kwargs={"slug": self.articolo.slug})
+        self.client.get(url)
+        self.assertIsNotNone(cache.get(f"articolo_ctx_{self.articolo.slug}"))
+
+        self.articolo.titolo = "Titolo corretto dopo la pubblicazione"
+        self.articolo.save(update_fields=["titolo"])
+
+        self.assertIsNone(cache.get(f"articolo_ctx_{self.articolo.slug}"))
+        self.assertContains(self.client.get(url), "Titolo corretto dopo la pubblicazione")
+
     def test_article_detail_title_tag_uses_seo_title(self):
         """Il <title> usa titolo_seo; H1, social e schema restano sull'headline editoriale."""
         self.articolo.titolo = "Headline editoriale unica"

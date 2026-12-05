@@ -33,6 +33,10 @@ def invalidate_categorie_menu_cache():
 @receiver(post_delete, sender=Articolo)
 def invalidate_categorie_menu_on_article_change(sender, instance, **kwargs):
     invalidate_categorie_menu_cache()
+    # Pagina dell'articolo (views.dettaglio_articolo, 10 minuti): senza questo una correzione
+    # fatta dall'admin restava invisibile, anche a Facebook che rilegge il link (5/12/2026)
+    if instance.slug:
+        cache.delete(f"articolo_ctx_{instance.slug}")
 
 
 @receiver(pre_delete, sender=Articolo)
