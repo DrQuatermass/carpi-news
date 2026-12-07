@@ -3693,6 +3693,15 @@ class CollaboratoriInstagramTests(TestCase):
         self.teatro.refresh_from_db()
         return invito.stato
 
+    def test_senza_freno_si_continua_a_invitare(self):
+        self._elenco()
+        for n in range(1, 5):
+            self.assertEqual(self._esito({f'm{n}': 'Pending'}, ore_fa=80), 'scaduto')
+        self.assertEqual(self.teatro.senza_risposta, 4)
+        self.assertTrue(self.teatro.invita)
+        self.assertNotIn('Fermato', self.teatro.note or '')
+
+    @override_settings(COLLAB_IG_MAX_SENZA_RISPOSTA=3)
     def test_esiti_e_stop_dopo_tre_senza_risposta(self):
         self._elenco()
         self.assertEqual(self._esito({'m1': 'Pending'}), 'attesa')          # troppo presto

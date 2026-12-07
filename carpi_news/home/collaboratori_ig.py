@@ -21,8 +21,10 @@ Freno: a ogni post pubblicato si registra un `InvitoCollaboratore` per gli accou
 `controlla_inviti` (da pubblica_programmati, al massimo ogni 2 ore, o con il comando
 controlla_inviti_instagram) legge l'esito dall'API (/{media}/collaborators, invite_status).
 Accettato: il conteggio torna a zero. Rifiutato, o ancora in attesa dopo COLLAB_IG_ORE_ATTESA
-ore (default 72): +1. A COLLAB_IG_MAX_SENZA_RISPOSTA di fila (default 3) l'account smette di
-essere invitato in automatico; riaccendendolo dall'admin il conteggio riparte da zero.
+ore (default 72): +1. Dal 7/12/2026 il conteggio non ferma piu' nessuno (COLLAB_IG_MAX_SENZA_RISPOSTA
+= 0): resta visibile nell'admin. Con un numero maggiore di zero l'account smette di essere invitato
+in automatico a quel numero di inviti di fila senza risposta; riaccendendolo dall'admin il conteggio
+riparte da zero.
 """
 import json
 import logging
@@ -46,7 +48,8 @@ def ore_attesa() -> int:
 
 
 def max_senza_risposta() -> int:
-    return int(getattr(settings, 'COLLAB_IG_MAX_SENZA_RISPOSTA', 3))
+    """Inviti di fila senza risposta che fermano un account; 0 = nessun freno."""
+    return int(getattr(settings, 'COLLAB_IG_MAX_SENZA_RISPOSTA', 0) or 0)
 
 
 def categorie_automatiche() -> set[str]:
@@ -263,7 +266,8 @@ def _aggiorna_collaboratore(c, esito: str, adesso) -> None:
     elif esito in ('rifiutato', 'scaduto'):
         c.senza_risposta += 1
         campi = ['senza_risposta', 'aggiornato']
-        if c.invita and c.senza_risposta >= max_senza_risposta():
+        limite = max_senza_risposta()
+        if limite > 0 and c.invita and c.senza_risposta >= limite:
             c.invita = False
             riga = (f"Fermato in automatico il {timezone.localtime(adesso):%d/%m/%Y}: "
                     f"{c.senza_risposta} inviti di fila senza risposta.")

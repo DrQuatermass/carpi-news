@@ -505,6 +505,9 @@ INSTAGRAM_CAROSELLO = os.getenv('INSTAGRAM_CAROSELLO', 'True').lower() in ['true
 FACEBOOK_REEL_RITARDO_ORE = float(os.getenv('FACEBOOK_REEL_RITARDO_ORE', '3'))
 # Minuti tra i reel rimandati di due articoli (0 = tutti appena arriva l'ora, come il 26/11/2026)
 FACEBOOK_REEL_DISTANZA_MINUTI = float(os.getenv('FACEBOOK_REEL_DISTANZA_MINUTI', '30'))
+# Inviti Instagram di fila senza risposta dopo i quali un collaboratore smette di essere invitato
+# in automatico. 0 = nessun freno (dal 7/12/2026): si continua a invitare, il conteggio resta visibile
+COLLAB_IG_MAX_SENZA_RISPOSTA = int(os.getenv('COLLAB_IG_MAX_SENZA_RISPOSTA', '0'))
 # Audio name brandizzato sul Reel IG ('Audio originale di <nome>' visto dagli utenti)
 INSTAGRAM_REEL_AUDIO_NAME = os.getenv('INSTAGRAM_REEL_AUDIO_NAME', 'Ombra del Portico - Notizie di Carpi')
 
