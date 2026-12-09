@@ -1323,7 +1323,7 @@ def _get_newsletter_context():
     }
 
 
-NEWSLETTER_ORIGINI = {'barra', 'barra_pc', 'barra_home', 'barra_home_pc', 'fine_articolo', 'pagina'}
+NEWSLETTER_ORIGINI = {'barra', 'barra_pc', 'barra_home', 'barra_home_pc', 'fine_articolo', 'pagina', 'gta'}
 NEWSLETTER_OK = 'Iscrizione completata! Da oggi riceverai le notizie di Carpi ogni pomeriggio.'
 
 
