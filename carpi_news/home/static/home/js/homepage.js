@@ -251,7 +251,7 @@ function createActiveBanner(banner) {
 
     bannerSlot.innerHTML = `
         <div class="advertisement-banner" data-banner-id="${banner.id}" style="width: 100%;">
-            <a href="/admin-panel/banner/${banner.id}/click/" target="_blank" rel="noopener noreferrer nofollow sponsored" style="display: block; width: 100%;">
+            <a href="${banner.click_url || `/gestionale/banner/${banner.id}/click/`}" target="_blank" rel="noopener noreferrer nofollow sponsored" style="display: block; width: 100%;">
                 <img src="${banner.image_url}"${bannerSrcsetAttr} alt="${banner.alt_text}" width="${banner.image_width}" height="${banner.image_height}" loading="lazy" style="width: 100%; height: auto; border-radius: 10px; display: block; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);">
             </a>
             <div style="font-size: 12px; color: #5c605a; text-align: center; margin-top: 5px;">Pubblicità</div>

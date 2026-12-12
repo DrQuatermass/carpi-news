@@ -424,12 +424,14 @@ def home(request):
             })
 
         # Prepara dati banner attivi per JSON
+        from django.urls import reverse
         banners_data = []
         for i, banner in enumerate(active_banners):
             if banner:
                 banner_img_url = banner.image_vertical.url
                 banners_data.append({
                     'id': banner.id,
+                    'click_url': reverse('admin_panel:banner_click', args=[banner.id]),
                     'image_url': banner_img_url,
                     'image_srcset': image_srcset(banner_img_url),
                     'alt_text': banner.alt_text,
