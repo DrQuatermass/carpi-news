@@ -2350,6 +2350,58 @@ class InstagramWebhookTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(mock_post.call_count, 1)
 
+    def _chat_payload(self, text, reply_to=None):
+        message = {"mid": "message-id", "text": text}
+        if reply_to:
+            message["reply_to"] = reply_to
+        return {
+            "object": "instagram",
+            "entry": [{
+                "id": "ig-business",
+                "messaging": [{
+                    "sender": {"id": "chat-user"},
+                    "recipient": {"id": "ig-business"},
+                    "message": message,
+                }],
+            }],
+        }
+
+    @patch("home.views_webhooks.requests.post")
+    def test_chat_normale_con_parola_in_una_frase_non_manda_dm(self, mock_post):
+        # Risposta automatica dello Chalet del 22/12/2026: partiva l'articolo dell'ultima Storia
+        for text in (
+            "Ciao ombra_del_portico 👋\nPer riservare il tavolo clicca a questo link: "
+            "https://www.example.com/prenota.php\nGiorno di chiusura: lunedì",
+            "Vi mando le info della serata",
+        ):
+            self._signed_post(self._chat_payload(text))
+            # Stesso messaggio nel formato "changes"
+            self._signed_post({
+                "object": "instagram",
+                "entry": [{"changes": [{
+                    "field": "messages",
+                    "value": {"sender": {"id": "chat-user"}, "message": {"text": text}},
+                }]}],
+            })
+        mock_post.assert_not_called()
+
+    @patch("home.views_webhooks.requests.post")
+    def test_chat_normale_con_la_sola_parola_manda_dm(self, mock_post):
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.text = "{}"
+        for text in ("LINK", "link!", "Info 👍"):
+            cache.clear()
+            mock_post.reset_mock()
+            self._signed_post(self._chat_payload(text))
+            self.assertEqual(self._dm_count(mock_post), 1, text)
+
+    @patch("home.views_webhooks.requests.post")
+    def test_frase_in_risposta_a_storia_manda_dm(self, mock_post):
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.text = "{}"
+        self._signed_post(self._chat_payload("mi mandi il link?", {"story": {"id": "media-1"}}))
+        self.assertEqual(self._dm_count(mock_post), 1)
+
     @patch("home.views_webhooks.requests.post")
     def test_own_business_message_is_ignored(self, mock_post):
         payload = {

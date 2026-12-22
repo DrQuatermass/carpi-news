@@ -135,6 +135,21 @@ def _text_trigger_match(text: str) -> tuple[bool, str]:
     return False, "nessuna"
 
 
+def _message_trigger_match(text: str, media_id) -> tuple[bool, str]:
+    """Trigger per i messaggi privati.
+
+    Senza un contenuto collegato (chat normale, non risposta a una Storia) la parola deve essere
+    tutto il messaggio: il 22/12/2026 la risposta automatica di un locale ("clicca a questo
+    link: ...") ha fatto partire l'articolo dell'ultima Storia, che non c'entrava nulla.
+    """
+    is_trigger, rule = _text_trigger_match(text)
+    if is_trigger and not media_id and rule.startswith("testo:"):
+        words = re.findall(r"[\wÀ-ÿ]+", (text or "").upper(), flags=re.UNICODE)
+        if len(words) != 1:
+            return False, "chat_senza_contenuto"
+    return is_trigger, rule
+
+
 def _sample_payload(kind: str, payload: dict[str, Any]) -> None:
     serialized = json.dumps(payload, ensure_ascii=True)[:2000]
     if cache.add(f"ig_webhook_sample_payload:{kind}", True, 86400):
@@ -176,7 +191,7 @@ def _extract_events(payload: dict[str, Any]):
                     logger.info("Instagram webhook: reaction story senza media_id sender=%s", sender_id)
                 yield sender_id, media_id, "story_reaction", emoji_value, _emoji_trigger_attivo()
             elif text:
-                is_trigger, rule = _text_trigger_match(text)
+                is_trigger, rule = _message_trigger_match(text, media_id)
                 logger.info(
                     "Instagram webhook: trigger testo messaging sender=%s media=%s value=%s esito=%s regola=%s",
                     sender_id,
@@ -230,7 +245,10 @@ def _extract_events(payload: dict[str, Any]):
                 yield sender_id, media_id, "story_reaction", emoji_value, _emoji_trigger_attivo()
             elif text:
                 trigger_type = "reel_comment" if field == "comments" else "story_reply"
-                is_trigger, rule = _text_trigger_match(text)
+                if field == "comments":
+                    is_trigger, rule = _text_trigger_match(text)
+                else:
+                    is_trigger, rule = _message_trigger_match(text, media_id)
                 logger.info(
                     "Instagram webhook: trigger testo change field=%s sender=%s media=%s attachment_url=%s value=%s esito=%s regola=%s",
                     field,
