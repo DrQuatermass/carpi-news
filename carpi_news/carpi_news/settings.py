@@ -501,8 +501,11 @@ REEL_ANIMATO = os.getenv('REEL_ANIMATO', 'True').lower() in ['true', '1', 'yes']
 INSTAGRAM_REEL_SHARE_TO_FEED = os.getenv('INSTAGRAM_REEL_SHARE_TO_FEED', 'True').lower() in ['true', '1', 'yes']
 # Carosello (foto + punti chiave) al posto della foto singola su Instagram; False = solo foto
 INSTAGRAM_CAROSELLO = os.getenv('INSTAGRAM_CAROSELLO', 'True').lower() in ['true', '1', 'yes']
-# Ore tra il post Facebook con il link e Storia + Reel dello stesso articolo (0 = insieme)
-FACEBOOK_REEL_RITARDO_ORE = float(os.getenv('FACEBOOK_REEL_RITARDO_ORE', '3'))
+# Ore tra il post Facebook con il link e Storia + Reel dello stesso articolo. Dal 22/12/2026 il
+# default e' 0.02 (circa un minuto): escono subito dopo il post ma passano dalla coda, quindi uno
+# alla volta e mai di notte. 0 = insieme al post, senza coda. Con 3 ore (26/11-4/12) la mediana dei
+# Reel era scesa da 256-317 a 112-125 visualizzazioni; senza rinvio e' tornata a 185-274
+FACEBOOK_REEL_RITARDO_ORE = float(os.getenv('FACEBOOK_REEL_RITARDO_ORE', '0.02'))
 # Minuti tra i reel rimandati di due articoli (0 = tutti appena arriva l'ora, come il 26/11/2026)
 FACEBOOK_REEL_DISTANZA_MINUTI = float(os.getenv('FACEBOOK_REEL_DISTANZA_MINUTI', '30'))
 # Inviti Instagram di fila senza risposta dopo i quali un collaboratore smette di essere invitato
